@@ -63,7 +63,7 @@ describe('protocol', () => {
     const undescribed: string[] = [];
     const walk = (schema: Schema | undefined, path: string) => {
       for (const [key, field] of Object.entries(schema?.properties ?? {})) {
-        if (!field.description && !field.properties) undescribed.push(`${path}.${key}`);
+        if (!field.description) undescribed.push(`${path}.${key}`);
         walk(field, `${path}.${key}`);
         walk(field.items, `${path}.${key}[]`);
       }

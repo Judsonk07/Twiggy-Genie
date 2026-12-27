@@ -4,8 +4,8 @@ import { users } from '@/lib/db/schema';
 import { notFound, type DomainError } from './errors';
 import type { StageOffsets } from './lifecycle';
 
-/** Everything a domain function needs from outside. Tests inject the clock. */
-export type Ctx = { db: Db; now: () => Date; offsets: StageOffsets };
+/** Everything a domain function needs from outside. Tests inject the clock. `previewSeconds` can only shorten the 10 minutes. */
+export type Ctx = { db: Db; now: () => Date; offsets: StageOffsets; previewSeconds?: number };
 
 /**
  * Runs one change for one user. The user row is locked first, so all changes by the same user happen one after

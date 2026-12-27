@@ -90,8 +90,8 @@ export function Chat({ name, conversationId, initialMessages, initialCart, sugge
     if (messages.at(-1)?.role === 'user') setMessages(messages.slice(0, -1));
     send(lastSent);
   }
-  function newChat() {
-    if (busy) void stop();
+  async function newChat() {
+    if (busy) await stop(); // Its onFinish restores the old conversation id, so it has to run first.
     conversation.current = null;
     clearError();
     setMessages([]);
@@ -115,7 +115,7 @@ export function Chat({ name, conversationId, initialMessages, initialCart, sugge
                 {recent.length > 0 && <details className="mt-8"><summary className="font-semibold text-muted">Earlier chats</summary><ul className="mt-1">{recent.slice(0, 8).map((c) => <li key={c.id}><a className="block truncate py-2 underline decoration-line underline-offset-4 hover:decoration-beet" href={`/chat?c=${c.id}`}>{c.title}</a></li>)}</ul></details>}
               </div>
             )}
-            {messages.length > 0 && <button onClick={newChat} className="mb-4 min-h-9 self-end text-sm font-semibold text-beet underline underline-offset-4">New chat</button>}
+            {messages.length > 0 && <button onClick={() => void newChat()} className="mb-4 min-h-9 self-end text-sm font-semibold text-beet underline underline-offset-4">New chat</button>}
             <div className="space-y-5" role="log" aria-label="Conversation">
               {messages.map((m) => (m.role === 'user' ? (
                 <div key={m.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-beet px-4 py-2.5 text-white">{m.parts.map((p) => (p.type === 'text' ? p.text : ''))}</div>

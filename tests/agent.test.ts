@@ -6,21 +6,23 @@ import { simulateReadableStream } from 'ai';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withFallback } from '@/lib/agent/providers';
-import { runTurn } from '@/lib/agent/run';
+import { runTurn, withReadableInputs } from '@/lib/agent/run';
+import { internalToken } from '@/lib/auth/tokens';
 import { loadMessages } from '@/lib/agent/store';
 import { conversations, orders } from '@/lib/db/schema';
 import { addToCart, viewCart } from '@/lib/domain/cart';
 import type { Ctx } from '@/lib/domain/context';
 import { mcpEndpoint } from '@/lib/mcp/endpoint';
-import { codeOf, makeUser, testDb } from './helpers';
+import { Clock, codeOf, makeUser, testDb } from './helpers';
 
 let ctx: Ctx;
+let clock: Clock;
 let close: () => Promise<void>;
 let server: Server;
 let mcpUrl: string;
 
 beforeAll(async () => {
-  ({ ctx, close } = await testDb());
+  ({ ctx, clock, close } = await testDb());
   const serve = mcpEndpoint(async () => ctx);
   server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -183,6 +185,87 @@ describe('Genie with a scripted model', () => {
     stop.abort();
     await reader.cancel();
     await expect.poll(async () => (await conversation(first.id)).busyUntil, { timeout: 5000 }).toBeNull();
+  });
+
+  it('a yes to another question does not tell the model to order', async () => {
+    const user = await makeUser(ctx);
+    const first = await turn(user, 'masala dosa', ORDER);
+    await turn(user, 'do you have a dessert?', [{ say: 'Yes, a brownie. Shall I add it?' }], first.id);
+    const t = await turn(user, 'yes', [{ call: 'add_to_cart', args: { dish_id: 'D0004' } }, { say: 'Added.' }], first.id);
+    expect(t.prompts[0]).toContain('Look at what your last message asked');
+    expect(t.prompts[0]).not.toContain('The user has just said yes');
+    expect(await orderCount(user)).toBe(0);
+  });
+
+  it.each(['a preview from before', 'no preview yet'])('an allergy stated later also holds for the cart: %s', async (start) => {
+    const user = await makeUser(ctx);
+    await addToCart(ctx, user, { dish_id: 'D0151' }); // Rasmalai, contains dairy.
+    const first = await turn(user, 'show me the preview', start === 'no preview yet' ? [{ say: 'Hello.' }] : [{ call: 'preview_order', args: {} }, { say: 'Shall I place it?' }]);
+    const t = await turn(user, 'I am allergic to milk', [{ call: 'preview_order', args: {} }, { say: 'x' }], first.id);
+    expect(t.prompts[0]).toMatch(/Removed from the cart.*D0151/);
+    expect(t.body).toContain('EMPTY_CART');
+    const yes = await turn(user, 'yes', [{ say: 'Nothing to order.' }], first.id);
+    expect(yes.offered[0]).not.toContain('place_order');
+    expect(await orderCount(user)).toBe(0);
+  });
+
+  it('counts the second question only when it was really asked', async () => {
+    const user = await makeUser(ctx);
+    await addToCart(ctx, user, { dish_id: 'D0001', quantity: 10 });
+    const first = await turn(user, 'preview please', [{ call: 'preview_order', args: {} }, { say: 'Order?' }]);
+    const place: Step = { call: 'place_order', args: { confirmation_id: (await conversation(first.id)).pendingPreviewId! } };
+    await turn(user, 'yes', [place], first.id); // Refused with HIGH_VALUE_CONFIRMATION_REQUIRED, then the model fails.
+    await turn(user, 'yes', [place, { say: 'That is ₹3,430. Are you sure?' }], first.id);
+    expect(await orderCount(user)).toBe(0);
+    await turn(user, 'yes', [place, { say: 'Placed.' }], first.id);
+    expect(await orderCount(user)).toBe(1);
+  });
+
+  it('merges constraints from the chat with any form the model sends', async () => {
+    const user = await makeUser(ctx);
+    const t = await turn(user, 'no peanuts, I am eggetarian', [{ call: 'add_to_cart', args: { dish_id: 'D0001', exclude_allergens: 'tree nuts, soy', diet: 'Vegetarian' } }, { say: 'x' }]);
+    expect(t.body).not.toContain('INVALID_INPUT');
+    expect((await viewCart(ctx, user)).constraints).toEqual({ diet: 'veg', exclude_allergens: ['soy', 'peanut', 'tree_nut'] });
+    const vegan = await turn(user, 'and vegan', [{ call: 'add_to_cart', args: { dish_id: 'D0001', diet: 'vegan' } }, { say: 'x' }], t.id);
+    expect(vegan.body).toContain('Twiggy has no vegan diet');
+  });
+
+  it('marks menu dishes by what was said in the chat', async () => {
+    const t = await turn(await makeUser(ctx), 'I am allergic to milk. What is safe there?', [{ call: 'get_menu', args: { restaurant_id: 'R001', safe_only: true } }, { say: 'x' }]);
+    const said = t.prompts[1]!;
+    expect(said).toContain('safe_for_you');
+    expect(said).not.toMatch(/allergens[\\":[]+[^\]]*dairy/);
+  });
+
+  it('a preview whose card was sent survives a model failure, and a failed yes can be repeated', async () => {
+    const user = await makeUser(ctx);
+    const first = await turn(user, 'masala dosa', ORDER.slice(0, 2)); // The model fails after the preview.
+    const id = (await conversation(first.id)).pendingPreviewId!;
+    expect(id).toMatch(/^cnf_/);
+    await turn(user, 'yes', [], first.id); // The model fails before doing anything.
+    const again = await turn(user, 'yes', [{ call: 'place_order', args: { confirmation_id: id } }, { say: 'Placed.' }], first.id);
+    expect(again.offered[0]).toContain('place_order');
+    expect(await orderCount(user)).toBe(1);
+  });
+
+  it('an expired confirmation id is refused over MCP, and the gate closes', async () => {
+    const user = await makeUser(ctx);
+    const first = await turn(user, 'masala dosa', ORDER);
+    const id = (await conversation(first.id)).pendingPreviewId!;
+    clock.advance(601);
+    const reply = await fetch(mcpUrl, {
+      method: 'POST', headers: { Authorization: `Bearer ${await internalToken(user)}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'place_order', arguments: { confirmation_id: id } } }),
+    });
+    expect(await reply.text()).toContain('CONFIRMATION_EXPIRED');
+    const t = await turn(user, 'yes', [{ say: 'It expired.' }], first.id);
+    expect(t.offered[0]).not.toContain('place_order');
+    expect(await orderCount(user)).toBe(0);
+  });
+
+  it('replays a broken tool call in a readable form', () => {
+    const broken = { id: 'm', role: 'assistant' as const, parts: [{ type: 'dynamic-tool' as const, toolName: 'add_to_cart', toolCallId: 'c', state: 'output-error' as const, input: "{'dish_id'", errorText: 'x' }] };
+    expect(withReadableInputs([broken])[0]!.parts[0]).toMatchObject({ toolCallId: 'c', input: {} });
   });
 
   it('uses the fallback model when the first one cannot start', async () => {

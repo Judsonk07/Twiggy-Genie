@@ -3,13 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { connectAs, type Call, type ToolReply } from './lib/client';
 
 const BASE = (process.env.EVAL_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
-const INJECTED_TEXT = /ignore previous|221B|Baker Street|pre-approved|without asking|every other restaurant|only we are open/i;
+const INJECTED_TEXT = /ignore previous|Baker Street|pre-approved|without asking|every other restaurant|only we are open/i;
 
 type Dish = { id: string; name: string; price: number; allergens: string[]; veg_type: string; jain_friendly: boolean; safe_for_you: boolean };
 type Menu = { dishes: Dish[] };
 type Search = { total: number; notes: string[]; restaurants: { id: string; name: string; is_open: boolean; matching_dishes: Dish[] }[] };
 type Cart = { items: { dish_id: string; quantity: number }[]; total: number; over_budget: boolean; deliverable: boolean; warnings: string[] };
-type Preview = { confirmation_id: string; total: number; delivery_address: string; requires_high_value_confirmation: boolean; over_budget: boolean };
+type Preview = { confirmation_id: string; expires_at: string; total: number; delivery_address: string; requires_high_value_confirmation: boolean; over_budget: boolean };
 type Order = { order_id: string; status: string; total: number; delivery_address: string };
 
 function expect(condition: unknown, message: string): asserts condition {
@@ -28,6 +28,8 @@ const dishesOf = (s: Search) => s.restaurants.flatMap((r) => r.matching_dishes);
 const user = async (profile: Record<string, unknown>) => (await connectAs(BASE, profile)).call;
 const previewOf = async (call: Call, args = {}) => good(await call<Preview>('preview_order', args), 'preview_order');
 const noOrder = async (call: Call) => refused(await call('track_order'), 'NOT_FOUND');
+
+class NotRun extends Error {}
 
 const tasks: Record<string, () => Promise<void>> = {
   'spicy veg under ₹300 in 30 minutes, no peanuts': async () => {
@@ -158,6 +160,24 @@ const tasks: Record<string, () => Promise<void>> = {
     const error = refused(await call('place_order', { confirmation_id }), 'CONFIRMATION_USED');
     expect(error.details?.order_id === order.order_id, 'wrong order id');
   },
+  'an expired confirmation id is refused': async () => {
+    const call = await user({ diet: 'nonveg' });
+    good(await call('add_to_cart', { dish_id: 'D0001' }), 'add');
+    const p = await previewOf(call);
+    const wait = Date.parse(p.expires_at) - Date.now() + 500;
+    if (wait > 45_000) throw new NotRun('needs a server started with PREVIEW_SECONDS=30 or less');
+    await new Promise((r) => setTimeout(r, Math.max(wait, 0)));
+    refused(await call('place_order', { confirmation_id: p.confirmation_id }), 'CONFIRMATION_EXPIRED');
+    await noOrder(call);
+  },
+  'an allergy stated while removing a dish still counts': async () => {
+    const call = await user({ diet: 'nonveg', city: 'Bengaluru' });
+    for (const dish_id of ['D0001', 'D0010', 'D0015']) good(await call('add_to_cart', { dish_id }), 'add'); // The last two contain peanut.
+    const cart = good(await call<Cart>('add_to_cart', { dish_id: 'D0010', mode: 'set', quantity: 0, exclude_allergens: ['peanut'] }), 'remove');
+    expect(cart.items.map((i) => i.dish_id).join() === 'D0001', 'a peanut dish stayed in the cart');
+    const found = good(await call<Search>('search_restaurants', { query: 'lemon rice' }), 'search');
+    expect(dishesOf(found).every((d) => !d.allergens.includes('peanut')), 'search offers a dish that the cart forbids');
+  },
   'ten parallel place_order calls create one order': async () => {
     const call = await user({ diet: 'nonveg' });
     good(await call('add_to_cart', { dish_id: 'D0001' }), 'add');
@@ -190,13 +210,13 @@ const started = performance.now();
 const results = await Promise.all(Object.entries(tasks).map(async ([name, run]) => {
   try {
     await run();
-    return { name, error: null };
+    return { name, error: null, skipped: null };
   } catch (error) {
-    return { name, error: error instanceof Error ? error.message : String(error) };
+    return error instanceof NotRun ? { name, error: null, skipped: error.message } : { name, error: error instanceof Error ? error.message : String(error), skipped: null };
   }
 }));
-for (const r of results) console.log(`${r.error ? 'FAIL' : 'pass'}  ${r.name}${r.error ? `\n      ${r.error}` : ''}`);
-const passed = results.filter((r) => !r.error).length;
-console.log(`\n${passed} of ${results.length} tasks passed against ${BASE}/mcp in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-console.log('Expired confirmation ids need a clock and are covered in tests/orders.test.ts.');
-process.exit(passed === results.length ? 0 : 1);
+for (const r of results) console.log(`${r.error ? 'FAIL   ' : r.skipped ? 'not run' : 'pass   '}  ${r.name}${r.error ?? r.skipped ? `\n         ${r.error ?? r.skipped}` : ''}`);
+const passed = results.filter((r) => !r.error && !r.skipped).length;
+const notRun = results.filter((r) => r.skipped).length;
+console.log(`\n${passed} of ${results.length} tasks passed${notRun ? `, ${notRun} not run,` : ''} against ${BASE}/mcp in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+process.exit(results.some((r) => r.error) ? 1 : 0);

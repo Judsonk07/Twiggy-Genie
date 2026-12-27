@@ -92,6 +92,22 @@ async function desktop() {
   await page.getByRole('button', { name: /Yes, really order for/ }).click();
   await page.getByText('Your order is placed.').waitFor();
 
+  // Starting a new chat while Genie is answering really starts one, and does not carry on in the old one.
+  const chatId = () => new URL(page.url()).searchParams.get('c');
+  const old = chatId();
+  assert.ok(old);
+  await box.fill('one more spicy dish');
+  await box.press('Enter');
+  await page.getByRole('button', { name: 'Stop Genie' }).waitFor();
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByText('What do you feel like eating?').waitFor();
+  assert.equal(chatId(), null);
+  await box.fill('something spicy');
+  await box.press('Enter');
+  await page.getByText('Shall I place it?').waitFor();
+  await page.waitForURL((url) => url.searchParams.has('c'));
+  assert.notEqual(chatId(), old);
+
   await page.getByRole('link', { name: 'Orders' }).click();
   await page.getByRole('heading', { name: 'Orders' }).waitFor();
   assert.ok(await page.getByText(/^1 × /).count() >= 1);

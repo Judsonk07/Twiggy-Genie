@@ -6,6 +6,7 @@ import type { Ctx } from '@/lib/domain/context';
 import { parseOffsets, statusAt } from '@/lib/domain/lifecycle';
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder, usualDish } from '@/lib/domain/order';
 import { saveProfile } from '@/lib/domain/profile';
+import { firstMessages } from '@/lib/domain/suggestions';
 import { type Clock, codeOf, failure, INJECTED, INJECTED_TEXT, makeUser, setOpen, setPrice, testDb } from './helpers';
 
 let ctx: Ctx;
@@ -33,6 +34,25 @@ describe('cart', () => {
     const removed = await addToCart(ctx, user, { dish_id: 'D0002', quantity: 0, mode: 'set' });
     expect(removed.items.map((i) => i.dish_id)).toEqual(['D0001']);
     expect(await addToCart(ctx, user, { dish_id: 'D0001', quantity: 0, mode: 'set' })).toMatchObject({ items: [], restaurant: null, total: 0 });
+  });
+  it('keeps an allergy that is stated while removing another dish', async () => {
+    const user = await withCart();
+    await addToCart(ctx, user, { dish_id: 'D0010' }); // Contains peanut, like D0015.
+    await addToCart(ctx, user, { dish_id: 'D0015' });
+    const cart = await addToCart(ctx, user, { dish_id: 'D0010', mode: 'set', quantity: 0, exclude_allergens: ['peanut'] });
+    expect(cart.items.map((i) => i.dish_id)).toEqual(['D0001']);
+    expect(cart.constraints.exclude_allergens).toEqual(['peanut']);
+    expect(cart.warnings.join()).toMatch(/Removed from the cart.*D0015/);
+    expect(cart.warnings.join()).not.toMatch(/D0010/);
+    expect(await codeOf(addToCart(ctx, user, { dish_id: 'D0010' }))).toBe('ALLERGEN_BLOCKED');
+  });
+  it('a refusal still says what new constraints removed', async () => {
+    const user = await withCart();
+    await addToCart(ctx, user, { dish_id: 'D0015' });
+    const error = await failure(addToCart(ctx, user, { dish_id: 'D0010', exclude_allergens: ['peanut'] }));
+    expect(error.code).toBe('ALLERGEN_BLOCKED');
+    expect(error.message).toMatch(/Removed from the cart.*D0015/);
+    expect(error.options.details).toMatchObject({ dish_id: 'D0010', cart_changes: [expect.stringMatching(/D0015/)] });
   });
   it.each([[0, 'add'], [-1, 'add'], [51, 'add'], [1.5, 'add'], [-1, 'set'], [51, 'set']] as const)('rejects quantity %s with mode %s', async (quantity, mode) => {
     expect(await codeOf(addToCart(ctx, await makeUser(ctx), { dish_id: 'D0001', quantity, mode }))).toBe('INVALID_INPUT');
@@ -261,6 +281,20 @@ describe('lifecycle', () => {
   it('validates configured offsets', () => {
     expect(parseOffsets('1,2,3,4')).toEqual([1, 2, 3, 4]);
     for (const bad of ['1,2,3', '4,3,2,1', 'a,b,c,d', '0,1,2,3']) expect(() => parseOffsets(bad)).toThrow(/ORDER_STAGE_SECONDS/);
+  });
+  it('offers the usual as a first message only while it can be ordered', async () => {
+    const { user } = await place();
+    clock.advance(200);
+    const offered = async () => (await firstMessages(ctx, user)).messages.includes('My usual, please');
+    expect(await offered()).toBe(true);
+    await setOpen(ctx, 'R001', false);
+    expect(await offered()).toBe(false);
+    await setOpen(ctx, 'R001', true);
+    const profile = { name: 'Test', address: 'City centre', diet: 'nonveg', allergens: [], default_budget: 500 };
+    await saveProfile(ctx, user, { ...profile, city: 'Mumbai' });
+    expect(await offered()).toBe(false);
+    await saveProfile(ctx, user, { ...profile, city: 'Bengaluru', diet: 'jain' }); // D0001 is not Jain-friendly.
+    expect(await offered()).toBe(false);
   });
   it('knows the usual only after something was delivered', async () => {
     const { user } = await place();

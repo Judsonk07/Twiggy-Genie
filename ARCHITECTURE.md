@@ -53,11 +53,13 @@ Above ₹2,000 the first `place_order` always fails with `HIGH_VALUE_CONFIRMATIO
 
 `place_order` is available in a turn only when all of these hold:
 
-1. A preview was shown in an earlier turn, together with a reply.
+1. A preview was shown in an earlier turn. The card counts, because it shows the items, total, address and time.
 2. It is still valid and matches the cart.
 3. The new message is a clear yes and nothing else. "Yes, make it two" is not approval of the old preview.
 
 This is enforced twice: the tool is left out of the model's tool list, and the wrapper refuses the call and any other confirmation id. The code sets `confirm_high_value` itself, only after a second yes in a separate turn. The list of accepted phrases covers English, Hinglish and Hindi. An unknown phrase means Genie asks again, which is the safe mistake.
+
+The gate cannot know which question a bare "yes" answers. If the preview was shown in the turn just before, the prompt says that it was approved. If something else was said in between, the prompt tells the model to look at its last question first. That part depends on the model. The order can still only be the exact preview the user was shown.
 
 ### How Genie decides to ask or act
 
@@ -65,7 +67,7 @@ The prompt sets the policy: act when the request contains something to search fo
 
 ### Constraints in chat are read by code
 
-"No nuts today" is parsed in `lib/domain/language.ts`, stored with the chat, and added to later tool calls even if the model forgets it. On the server it is also stored on the cart, so it holds for third-party assistants that pass it once. Allergens and diet can only get stricter. An allergen that the data does not label returns `UNSUPPORTED_ALLERGEN` instead of a false promise.
+"No nuts today" is parsed in `lib/domain/language.ts`, stored with the chat, and added to later tool calls even if the model forgets it. On the server it is also stored on the cart, so it holds for third-party assistants that pass it once. Allergens and diet can only get stricter. Search and menus apply the rules on the cart too. Genie applies the chat's rules to the existing cart before the model runs, so a dish added earlier is taken out and an old preview stops being valid. Only unmistakable sentences are not read as rules, such as "I am not allergic to nuts". Unclear wording is a rule, because a dropped allergy is far worse than a needless one. An allergen that the data does not label returns `UNSUPPORTED_ALLERGEN` instead of a false promise.
 
 ### Descriptions are regenerated, not filtered
 
@@ -91,6 +93,7 @@ One order is one kitchen, one delivery and one time estimate. Adding from anothe
 ### Smaller choices
 
 - **Delivery time:** slowest dish plus travel, with distance × 1.3 at 25 km/h. `eta_minutes` is this promise. `minutes_remaining` follows the faster simulator.
+- **Confirmation ids** live 10 minutes. `PREVIEW_SECONDS` can only shorten that, so that expiry can be tested on a running server.
 - **Search:** a named restaurant ranks first, then dishes and cuisines. When a filter leaves nothing, notes say which one and what is close, instead of quietly loosening it.
 - **Bad tool input:** the tools publish a full JSON Schema but validate in the handler, so clients get the same error shape for every problem.
 - **Group orders:** friends can only add. The host's rules and the friend's own both apply to the friend's dish. A changed cart cancels any preview, so the host always confirms the final version.

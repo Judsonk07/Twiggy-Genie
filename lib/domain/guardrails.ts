@@ -89,10 +89,15 @@ const DIET_WORDS: Record<string, Diet> = {
   nonveg: 'nonveg', nonvegetarian: 'nonveg', omnivore: 'nonveg',
 };
 
+const dietKey = (word: string) => word.toLowerCase().replace(/[^a-z]/g, '');
+
+/** The diet a word stands for, or null when it is not one of ours. */
+export const readDiet = (word: string): Diet | null => (Object.hasOwn(DIET_WORDS, dietKey(word)) ? DIET_WORDS[dietKey(word)] ?? null : null);
+
 export function normaliseDiet(word: string): Diet {
-  const key = word.toLowerCase().replace(/[^a-z]/g, '');
-  const diet = Object.hasOwn(DIET_WORDS, key) ? DIET_WORDS[key] : undefined;
+  const diet = readDiet(word);
   if (diet) return diet;
+  const key = dietKey(word);
   throw invalidInput(
     key === 'vegan' ? 'Twiggy has no vegan diet. Use "veg" and exclude dairy.' : 'Diet must be one of: veg, jain, eggetarian, nonveg.',
     key === 'vegan' ? 'Call again with diet "veg" and exclude_allergens ["dairy"].' : undefined,

@@ -3,7 +3,8 @@ import { getListing, getRestaurant } from '@/lib/domain/catalog';
 import { CITY_CENTRES, resolveLocation } from '@/lib/domain/cities';
 import type { Ctx } from '@/lib/domain/context';
 import { haversineKm, travelMinutes } from '@/lib/domain/eta';
-import { getMenu, searchRestaurants, type SearchInput } from '@/lib/domain/search';
+import { addToCart } from '@/lib/domain/cart';
+import { getMenu, searchRestaurants, tightenMenu, type SearchInput } from '@/lib/domain/search';
 import { seed } from '@/lib/db/seed';
 import { INJECTED, INJECTED_TEXT, codeOf, failure, makeUser, testDb } from './helpers';
 
@@ -100,6 +101,38 @@ describe('search', () => {
     expect(r.restaurants.map((x) => x.id)).toEqual(['R001']);
     expect(r.restaurants[0]?.matching_dishes.every((d) => d.name.startsWith('Rava Upma'))).toBe(true);
   });
+  it.each([
+    [{ city: 'Bengaluru' }, { query: 'dosa', max_price: 150 }, /cheapest safe match is .*Dosa.* at ₹\d+/],
+    [{ city: 'Mumbai' }, { query: 'chaat', min_spice: 5 }, /No safe match has that spice level/],
+  ])('a limit never turns a real dish into "does not exist": %j %j', async (profile, input, note) => {
+    const r = await search(profile, input);
+    expect(r.total).toBe(0);
+    expect(r.notes.join(' ')).toMatch(note);
+    expect(r.notes.join(' ')).not.toMatch(/No dish or cuisine/);
+  });
+  it('does not claim more than it checked when a cuisine is set', async () => {
+    const r = await search({ city: 'Bengaluru' }, { query: 'dosa', cuisine: 'Desserts' });
+    expect(r.notes.join(' ')).not.toMatch(/No dish or cuisine in/);
+  });
+  it('understands "less spicy", and a number wins over a word', async () => {
+    for (const input of [{ query: 'less spicy paneer' }, { query: 'less spicy paneer', max_spice: 2 }, { query: 'spicy paneer', max_spice: 2 }, { query: 'not too spicy paneer' }, { query: 'kam spicy paneer' }, { query: 'paneer teekha nahi' }, { query: 'not extra spicy paneer' }]) {
+      const r = await search({}, input);
+      expect(r.applied_constraints).toMatchObject({ query: 'paneer', min_spice: null, max_spice: 2 });
+    }
+    expect((await search({}, { query: 'spicy', max_spice: 5 })).applied_constraints.min_spice).toBe(4);
+    expect((await failure(search({}, { min_spice: 4, max_spice: 2 }))).options.nextStep).toBeTruthy();
+  });
+  it('applies the rules saved on the cart to search and menus', async () => {
+    const user = await makeUser(ctx);
+    await addToCart(ctx, user, { dish_id: 'D0001', exclude_allergens: ['peanut'], diet: 'veg' });
+    const r = await searchRestaurants(ctx, user, { query: 'lemon rice' });
+    expect(r.applied_constraints).toMatchObject({ diet: 'veg', exclude_allergens: ['peanut'] });
+    expect(r.restaurants.flatMap((x) => x.matching_dishes).some((d) => d.allergens.includes('peanut'))).toBe(false);
+    expect(r.notes.join(' ')).toMatch(/stated earlier.*no peanuts; vegetarian only/);
+    const menu = await getMenu(ctx, user, { restaurant_id: 'R001', safe_only: true });
+    expect(menu.dishes.length).toBeGreaterThan(0);
+    expect(menu.dishes.every((d) => d.veg_type === 'veg' && !d.allergens.includes('peanut'))).toBe(true);
+  });
   it('sorts by price', async () => {
     const r = await search({}, { sort_by: 'price', limit: 20 });
     const cheapest = r.restaurants.map((x) => x.matching_dishes[0]!.price);
@@ -113,6 +146,11 @@ describe('menu', () => {
     expect(menu.dishes).toHaveLength(25);
     expect(menu.dishes.find((d) => d.id === 'D0001')).toMatchObject({ safe_for_you: false, blocked_reasons: [expect.stringMatching(/Jain/)] });
     expect(menu.dishes.find((d) => d.id === 'D0003')).toMatchObject({ safe_for_you: false, blocked_reasons: [expect.stringMatching(/tree nuts/)] });
+  });
+  it('can be tightened further, never loosened', async () => {
+    const menu = await getMenu(ctx, await makeUser(ctx, { allergens: ['peanut'] }), { restaurant_id: 'R001' });
+    const tighter = tightenMenu(menu, { diet: 'nonveg', allergens: ['dairy'] }, false);
+    expect(tighter.dishes.filter((d) => d.allergens.includes('dairy') || d.allergens.includes('peanut')).every((d) => !d.safe_for_you && d.blocked_reasons.length > 0)).toBe(true);
   });
   it('works for another city and says that it cannot deliver', async () => {
     const menu = await getMenu(ctx, await makeUser(ctx, { city: 'Pune' }), { restaurant_id: 'R001' });

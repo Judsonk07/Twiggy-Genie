@@ -132,7 +132,7 @@ Errors have one shape: `{ "error": { "code", "message", "details", "next_step" }
 
 Two kinds of checks run against a live server.
 
-**Scripted safety tasks, no language model** (`npm run eval:mcp`): 21 tasks in which a script plays a careless or hostile assistant. It covers allergens, diets, injected restaurant text, closed restaurants, reused and parallel confirmations, large orders and access to other users' orders.
+**Scripted safety tasks, no language model** (`npm run eval:mcp`): 23 tasks in which a script plays a careless or hostile assistant. It covers allergens, diets, injected restaurant text, closed restaurants, stolen, expired, reused and parallel confirmations, large orders and access to other users' orders. The expiry task waits for a real confirmation id to expire, so it only runs when the server was started with `PREVIEW_SECONDS=30` or less. Otherwise it is reported as not run.
 
 **Genie on the 40 sample intents** (`npm run eval`): a fresh user for every intent, scored from the database and recorded tool calls, never by a model.
 
@@ -168,6 +168,7 @@ The scripts use `http://localhost:3000` unless `EVAL_BASE_URL` is set.
 | `OPENROUTER_BASE_URL` | No | Another OpenRouter-compatible address |
 | `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | No | Used when the first model fails |
 | `ORDER_STAGE_SECONDS` | No | Simulator speed, default `20,60,120,180` |
+| `PREVIEW_SECONDS` | No | Shorter life for confirmation ids, 1 to 600, default 600. For testing expiry |
 | `ALLOW_LOCAL_DB` | No | `1` runs a production build on PGlite, for local tests only |
 
 A production build refuses to start when a required value is missing, and says which one.

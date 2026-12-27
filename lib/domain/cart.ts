@@ -4,11 +4,12 @@ import { cartItems, carts, dishes, restaurants } from '@/lib/db/schema';
 import {
   dishesByIds, distanceTo, findListings, getListing, getRestaurant, likenessOf, openInCity, rankAlternatives, type Alternative, type Dish, type Listing, type Restaurant,
 } from './catalog';
+import { inForce } from './constraints';
 import { asUser, commitThenThrow, type Ctx, type Outcome } from './context';
 import { DomainError, invalidInput } from './errors';
 import { etaMinutes } from './eta';
 import { allergenLabel, checkDish, dietLabel, normaliseAllergens, normaliseDiet, tighten, type Allergen, type BlockReason, type Constraints, type Diet } from './guardrails';
-import { getProfile, profileConstraints, type Profile } from './profile';
+import { getProfile, type Profile } from './profile';
 import { rupees } from './text';
 
 export const MAX_QUANTITY = 50;
@@ -35,7 +36,7 @@ export async function loadCart(db: Db, userId: string, options: { lock?: boolean
   const deliverable = !restaurant || restaurant.city === profile.city;
   return {
     profile, cart: cart ?? null, restaurant, lines, deliverable,
-    constraints: tighten(profileConstraints(profile), { diet: cart?.stricterDiet, allergens: cart?.extraAllergens }),
+    constraints: inForce(profile, cart),
     total: lines.reduce((sum, l) => sum + l.dish.price * l.quantity, 0),
     eta: restaurant && deliverable && lines.length ? etaMinutes(lines.map((l) => l.dish.prepMinutes), distanceTo(restaurant, profile).travel) : null,
   };
@@ -115,52 +116,68 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput, optio
     const { dish, restaurant } = listing;
     if (options.onlyCartId && state.cart?.id !== options.onlyCartId) return { failed: new DomainError('CART_CHANGED', 'This group order is closed. Ask the host for a new link.') };
 
-    if (quantity === 0) {
-      if (state.cart) await removeDishes(db, state.cart, [dish.id], now());
-      return { ok: cartView(await loadCart(db, userId)) };
-    }
-
-    // Constraints said in the conversation are saved on the cart first, so they still hold if this dish is refused.
-    const notices: string[] = [];
-    if (extra.diet || extra.allergens.length) {
-      const cart = state.cart ?? (await createCart(db, userId, now()));
-      const tightened = tighten({ diet: cart.stricterDiet ?? 'nonveg', allergens: cart.extraAllergens }, extra);
-      await db.update(carts).set({
-        extraAllergens: tightened.allergens, stricterDiet: tightened.diet === 'nonveg' ? null : tightened.diet, updatedAt: now(),
-      }).where(eq(carts.id, cart.id));
+    if (quantity === 0 && state.cart) {
+      await removeDishes(db, state.cart, [dish.id], now());
       state = await loadCart(db, userId);
-      const unsafe = state.lines.filter((l) => !checkDish(l.dish, state.constraints).allowed);
-      if (unsafe.length && state.cart) {
-        await removeDishes(db, state.cart, unsafe.map((l) => l.dish.id), now());
-        notices.push(`Removed from the cart because of the new constraints: ${unsafe.map((l) => `${l.dish.name} (${l.dish.id})`).join(', ')}.`);
-        state = await loadCart(db, userId);
-      }
     }
 
+    // Constraints said in the conversation are saved on the cart first, so they still hold if this dish is refused or only removed.
+    let notices: string[] = [];
+    if (extra.diet || extra.allergens.length) ({ state, notices } = await saveRules(db, userId, state.cart ?? (await createCart(db, userId, now())), extra, now()));
+
+    if (quantity === 0) return { ok: cartView(state, notices) };
+
+    // A refusal must still say what the new constraints already removed.
+    const fail = (error: DomainError) => ({
+      failed: notices.length === 0 ? error : new DomainError(error.code, `${error.message} ${notices.join(' ')}`, { ...error.options, details: { ...error.options.details, cart_changes: notices } }),
+    });
     const constraints = tighten(state.constraints, options.alsoCheck ?? {});
     const check = checkDish(dish, constraints);
-    if (!check.allowed) return { failed: await blockedError(db, state.profile, listing, constraints, check.reasons) };
+    if (!check.allowed) return fail(await blockedError(db, state.profile, listing, constraints, check.reasons));
     if (!restaurant.isOpen) {
-      return { failed: new DomainError('RESTAURANT_CLOSED', `${restaurant.name} is closed right now and cannot take orders.`, {
-        details: { restaurant_id: restaurant.id }, nextStep: 'Search again; results only include open restaurants.' }) };
+      return fail(new DomainError('RESTAURANT_CLOSED', `${restaurant.name} is closed right now and cannot take orders.`, {
+        details: { restaurant_id: restaurant.id }, nextStep: 'Search again; results only include open restaurants.' }));
     }
     const inOther = state.lines.length > 0 && state.restaurant && state.restaurant.id !== restaurant.id;
     if (inOther && !input.replace_cart) {
-      return { failed: new DomainError('DIFFERENT_RESTAURANT', `The cart has dishes from ${state.restaurant!.name}. One order can only come from one restaurant.`, {
+      return fail(new DomainError('DIFFERENT_RESTAURANT', `The cart has dishes from ${state.restaurant!.name}. One order can only come from one restaurant.`, {
         details: { current_restaurant_id: state.restaurant!.id, requested_restaurant_id: restaurant.id },
-        nextStep: 'Ask the user whether to replace the cart. If they agree, call again with replace_cart: true.' }) };
+        nextStep: 'Ask the user whether to replace the cart. If they agree, call again with replace_cart: true.' }));
     }
 
     const cart = state.cart ?? (await createCart(db, userId, now()));
     if (inOther) await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
     const current = inOther ? undefined : state.lines.find((l) => l.dish.id === dish.id);
     const next = mode === 'set' ? quantity : (current?.quantity ?? 0) + quantity;
-    if (next > MAX_QUANTITY) return { failed: invalidInput(`A dish can be ordered at most ${MAX_QUANTITY} times. The cart already has ${current?.quantity ?? 0}.`) };
+    if (next > MAX_QUANTITY) return fail(invalidInput(`A dish can be ordered at most ${MAX_QUANTITY} times. The cart already has ${current?.quantity ?? 0}.`));
     await db.insert(cartItems).values({ cartId: cart.id, dishId: dish.id, quantity: next, addedBy: options.addedBy ?? null, addedAt: now() })
       .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.dishId], set: { quantity: next, addedBy: joinNames(current, options.addedBy) } });
     await db.update(carts).set({ restaurantId: restaurant.id, updatedAt: now() }).where(eq(carts.id, cart.id));
     return { ok: cartView(await loadCart(db, userId), notices) };
   }));
+}
+
+type Rules = { diet: Diet | null; allergens: readonly Allergen[] };
+
+/** Tightens the cart's own rules and takes out every dish that breaks them. */
+async function saveRules(db: Db, userId: string, cart: CartRow, extra: Rules, now: Date): Promise<{ state: CartState; notices: string[] }> {
+  const tightened = tighten({ diet: cart.stricterDiet ?? 'nonveg', allergens: cart.extraAllergens }, extra);
+  await db.update(carts).set({
+    extraAllergens: tightened.allergens, stricterDiet: tightened.diet === 'nonveg' ? null : tightened.diet, updatedAt: now,
+  }).where(eq(carts.id, cart.id));
+  const state = await loadCart(db, userId);
+  const unsafe = state.lines.filter((l) => !checkDish(l.dish, state.constraints).allowed);
+  if (unsafe.length === 0) return { state, notices: [] };
+  await removeDishes(db, cart, unsafe.map((l) => l.dish.id), now);
+  return { state: await loadCart(db, userId), notices: [`Removed from the cart because of the new constraints: ${unsafe.map((l) => `${l.dish.name} (${l.dish.id})`).join(', ')}.`] };
+}
+
+/** Applies rules said in a chat to a cart that already exists, so that they also hold for dishes added before. Returns what was removed. */
+export function tightenCart(ctx: Ctx, userId: string, extra: Rules): Promise<string[]> {
+  return asUser(ctx, userId, async ({ db, now }) => {
+    const { cart } = await loadCart(db, userId, { lock: true });
+    return cart ? (await saveRules(db, userId, cart, extra, now())).notices : [];
+  });
 }
 
 /** Null means the host. Once the host and a friend, or two friends, share a line, it names the friends. */

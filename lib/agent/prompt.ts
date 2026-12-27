@@ -8,6 +8,8 @@ import type { Gate } from './gate';
 export type PromptInput = {
   profile: Profile; now: Date; cart: CartView; orders: OrderSummary[]; usual: Awaited<ReturnType<typeof usualDish>>; gate: Gate;
   pending: 'none' | 'waiting' | 'outdated'; highValueAsked: boolean;
+  /** What the user's new rules just took out of the cart. */
+  removed: string[];
   chat: { allergens: readonly Allergen[]; diet: Diet | null; maxTotal: number | null };
 };
 
@@ -16,7 +18,10 @@ const list = (allergens: readonly Allergen[]) => (allergens.length ? allergens.m
 
 function pendingState({ gate, pending, highValueAsked }: PromptInput): string {
   if (gate.confirmationId) {
-    return `The user has just said yes to the preview. Call place_order now with confirmation_id "${gate.confirmationId}"${gate.confirmHighValue ? ' and confirm_high_value: true, because this is their second yes' : ''}. `
+    const call = `place_order with confirmation_id "${gate.confirmationId}"${gate.confirmHighValue ? ' and confirm_high_value: true' : ''}`;
+    return (gate.justAsked
+      ? `The user has just said yes to ${gate.confirmHighValue ? 'your second question about this large order' : 'the preview'}. Call ${call} now. `
+      : `The user said yes, and an earlier preview is still waiting. Look at what your last message asked. If it asked them to place this order, call ${call}. If it asked something else, such as adding a dish, do that instead, preview again, and do not place the order. `)
       + 'If it returns HIGH_VALUE_CONFIRMATION_REQUIRED, state the total and ask them to confirm once more; do not call it again in this turn.';
   }
   if (pending === 'waiting') {
@@ -39,7 +44,7 @@ export function buildPrompt(input: PromptInput): string {
 - Name: ${p.name}. City: ${p.city}. Address: ${p.addressText}.
 - Diet: ${dietLabel[p.diet]}. Allergens to avoid: ${list(p.allergens)}. Usual budget: ${rupees(p.defaultBudget)}.
 - Time now: ${istTime(input.now)} (India).
-- Cart: ${cartText}
+- Cart: ${cartText}${input.removed.length ? ` ${input.removed.join(' ')} Tell the user.` : ''}
 - Said in this chat: ${stated.length ? stated.join(', ') : 'nothing extra'}.
 - Recent orders: ${orders.length ? orders.map((o) => `${o.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})`).join(', ')} from ${o.restaurant.name} [${o.status}]`).join('; ') : 'none'}.
 - Usual: ${usual ? `${usual.name} (${usual.dish_id}) from ${usual.restaurant}, ordered ${usual.times_ordered} time(s)` : 'none yet'}.

@@ -1,7 +1,7 @@
 # Twiggy Genie
 
 Food ordering from any AI assistant over MCP, plus Genie, a web chat agent that uses the same MCP tools.
-The full specification was given by the owner in chat; decisions are recorded in `ARCHITECTURE.md`.
+The full specification is `TWIGGY_GENIE_PROMPT.md`; decisions are recorded in `ARCHITECTURE.md`.
 
 ## Rules that can never be broken
 
