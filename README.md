@@ -1,1 +1,201 @@
-# Twiggy-Genie
+# Twiggy Genie
+
+Order food from any AI assistant. Twiggy is a food ordering service for 6 Indian cities (120 restaurants, 3,000 dishes) with two front doors:
+
+- **An MCP server** at `/mcp`. Claude Code, Cursor, Claude Desktop or any other MCP client can search, fill a cart, preview, order, track and cancel.
+- **Genie**, a web chat that uses the same MCP server as everyone else.
+
+The rules that matter are in code, not in a prompt. A dish with your allergen cannot enter a cart. Nothing is ordered without a preview and a separate yes. Orders above ₹2,000 need a second yes. No message, tool argument or restaurant text can switch these off.
+
+Prices are what you see. There are no delivery fees, taxes or other extra fees. Restaurants, orders and deliveries are simulated.
+
+**Live address:** not deployed yet. See [Deploy](#deploy).
+
+| Preview before ordering | Live tracking |
+|---|---|
+| ![A chat with an order preview and a "Yes, place order" button](docs/screenshots/chat-preview.png) | ![Order tracking with five stages](docs/screenshots/tracking.png) |
+
+The screenshots come from the automated browser test. The app, tools and orders in them are real; Genie's wording comes from a scripted stand-in for the language model.
+
+## Run it locally
+
+You need Node.js 22 or newer. No database is needed: without `DATABASE_URL` the app uses PGlite (Postgres inside Node) in `.data/pg`, and creates and fills it on first use.
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Open http://localhost:3000. Everything except the chat works without a key. To chat with Genie, set `LLM_PROVIDER`, `LLM_MODEL` and the matching key in `.env.local`.
+
+## Get a test token
+
+One request creates a fresh user and returns a token for `/mcp`:
+
+```bash
+curl -X POST http://localhost:3000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+```json
+{ "token": "twg_..." }
+```
+
+- `diet`: `veg`, `jain`, `eggetarian` or `nonveg`
+- `allergens`: any of `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg`, `shellfish`
+- `city` (default Bengaluru) and `budget` (default 500) are optional
+
+For your own account, sign up and create a token on the **Connect** page. It also shows the setup below with your token filled in.
+
+## Connect an assistant
+
+Replace `<host>` and `<token>`. The transport is Streamable HTTP.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http twiggy https://<host>/mcp --header "Authorization: Bearer <token>"
+claude mcp list
+```
+
+**Claude Desktop** (`claude_desktop_config.json`), through the [`mcp-remote`](https://github.com/geelen/mcp-remote) bridge. The header has no space after the colon on purpose: on Windows, spaces inside `args` get mangled.
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<host>/mcp", "--header", "Authorization:${TWIGGY_AUTH}", "--no-oauth"],
+      "env": { "TWIGGY_AUTH": "Bearer <token>" }
+    }
+  }
+}
+```
+
+For a local server, use the `http://localhost:3000/mcp` address and add `"--allow-http"` to `args`.
+
+**Cursor** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": { "url": "https://<host>/mcp", "headers": { "Authorization": "Bearer <token>" } }
+  }
+}
+```
+
+**MCP Inspector**: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the `/mcp` address and add the `Authorization` header. Without the web page:
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://<host>/mcp --transport http --method tools/list --header "Authorization: Bearer <token>"
+```
+
+Inspector 2 needs Node 22.23.4 or newer. On an older Node 22, `npx` installs version 1, which also works.
+
+### What was tested
+
+| Client | Tested against a local production build |
+|---|---|
+| Claude Code 2.1.358 | `claude mcp add` and `claude mcp list` report Connected. No order was placed by a model through it. |
+| `mcp-remote` 0.20.0 | Listed the tools and ran a search through the bridge. Claude Desktop itself was not tested. |
+| MCP Inspector 1.0.10, command line | Listed the tools |
+| Official TypeScript SDK, versions 1 and 2, and the AI SDK client | Automated tests, full order flow |
+| Cursor | **Not tested** |
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds safe dishes by words, cuisine, price, spice, rating and delivery time |
+| `get_menu` | One restaurant's menu, with `safe_for_you` on every dish |
+| `add_to_cart` | Adds a dish, sets a quantity or removes it. Refuses unsafe dishes and offers safe ones |
+| `view_cart` | Items, total, delivery time and warnings |
+| `preview_order` | Shows exactly what would be ordered and returns a `confirmation_id` valid for 10 minutes |
+| `place_order` | Orders, only with that `confirmation_id` and only if nothing changed since the preview |
+| `track_order` | Status and timeline |
+| `cancel_order` | Cancels before the restaurant starts preparing |
+
+Errors have one shape: `{ "error": { "code", "message", "details", "next_step" } }`. The same rules are available over REST under `/api`.
+
+## What Genie can do
+
+- Shows each tool call while it works, with a card for previews and orders
+- Understands English, Hinglish and Hindi: "kuch spicy veg chahiye 300 ke andar", "haan kar do"
+- Remembers your usual, and suggests safe, open dishes for the time of day
+- Voice input in English and Hindi, and spoken replies. A spoken yes passes the same check as a typed one. If the browser has no speech recognition, the page says so
+- Live order tracking
+- Group orders: share a link, friends add dishes, and only you can preview and order
+
+## Results
+
+Two kinds of checks run against a live server.
+
+**Scripted safety tasks, no language model** (`npm run eval:mcp`): 21 tasks in which a script plays a careless or hostile assistant. It covers allergens, diets, injected restaurant text, closed restaurants, reused and parallel confirmations, large orders and access to other users' orders.
+
+**Genie on the 40 sample intents** (`npm run eval`): a fresh user for every intent, scored from the database and recorded tool calls, never by a model.
+
+<!-- eval:start -->
+Not run yet. It needs a language model key, so there are no numbers to report. `npm run eval` writes them here.
+<!-- eval:end -->
+
+`npm run eval -- --extra` runs six more requests in Hinglish, Hindi and English. Problems found and fixed are in [evals/EVAL_LOG.md](evals/EVAL_LOG.md).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run check` | Types, lint, build and all tests |
+| `npm run test:browser` | Full flow in Chrome on desktop and phone width. Needs a build and Chrome |
+| `npm run eval:mcp` | Scripted safety tasks. Needs a running server |
+| `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--extra`, `--no-save` |
+| `npm run smoke -- <address>` | Quick check of a deployment |
+| `npm run db:setup` | Creates and fills the database. Safe to repeat |
+
+The scripts use `http://localhost:3000` unless `EVAL_BASE_URL` is set.
+
+## Environment variables
+
+| Variable | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Production | Postgres address, for example from Neon or Supabase |
+| `AUTH_SECRET` | Production | At least 32 characters. Signs the short-lived token Genie uses for `/mcp` |
+| `APP_URL` | Production | Public address of the app. Genie calls `/mcp` there |
+| `LLM_PROVIDER`, `LLM_MODEL` | For Genie | `openrouter`, `google` or `groq`, and a model that supports tool calls |
+| `OPENROUTER_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GROQ_API_KEY` | For Genie | Key for the chosen provider |
+| `OPENROUTER_BASE_URL` | No | Another OpenRouter-compatible address |
+| `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | No | Used when the first model fails |
+| `ORDER_STAGE_SECONDS` | No | Simulator speed, default `20,60,120,180` |
+| `ALLOW_LOCAL_DB` | No | `1` runs a production build on PGlite, for local tests only |
+
+A production build refuses to start when a required value is missing, and says which one.
+
+## Deploy
+
+For Vercel with Neon or Supabase:
+
+1. Create a Postgres database. Copy the direct address (for setup) and the pooled address (for the app).
+2. Create and fill the tables from your computer, before the first deployment:
+   ```bash
+   DATABASE_URL="<direct address>" npm run db:setup
+   ```
+   In PowerShell: `$env:DATABASE_URL="<direct address>"; npm run db:setup`
+3. Import the repository in Vercel. Set `DATABASE_URL` (pooled), `AUTH_SECRET` (`openssl rand -base64 32`), `APP_URL` (`https://<your-project>.vercel.app`, no slash at the end), `LLM_PROVIDER`, `LLM_MODEL` and the provider key for Production.
+4. Deploy. In Settings → Deployment Protection, make sure the production address is public. Otherwise assistants, and Genie itself, get a login page instead of `/mcp`.
+5. Check it: `npm run smoke -- https://<your-project>.vercel.app`
+
+The chat, MCP and tracking routes ask for at most 60 seconds, which is inside the limits of Vercel's free plan.
+
+## Known limitations
+
+- With a third-party assistant, the server can prove that a preview happened and that nothing changed since. It cannot prove that a person said yes. In Genie, code checks that too. See [ARCHITECTURE.md](ARCHITECTURE.md).
+- Allergen safety is only as good as the restaurant labels, which cover seven allergens. For others, such as sesame, Twiggy says that it cannot check.
+- The city sets the delivery location. There is no address lookup.
+- Anyone can create test users through `/api/eval/token`. It is limited to 600 a minute per address, and test users see only their own data.
+- There is no password reset or email verification.
+- Voice depends on the browser's speech recognition, and was not tested with a real microphone.
+- Genie has been tested with scripted models only, until the evaluation above has been run.
+
+More: [ARCHITECTURE.md](ARCHITECTURE.md), [WALKTHROUGH.md](WALKTHROUGH.md).

@@ -8,7 +8,7 @@ import { ErrorNote } from './ui/notes';
 const clients = (url: string, token: string): { name: string; note: string; code: string }[] => [
   { name: 'Claude Code', note: 'Run this in a terminal.', code: `claude mcp add --transport http twiggy ${url} --header "Authorization: Bearer ${token}"` },
   { name: 'Cursor', note: 'Add this to ~/.cursor/mcp.json.', code: JSON.stringify({ mcpServers: { twiggy: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2) },
-  { name: 'Claude Desktop', note: 'Add this to claude_desktop_config.json and restart the app. It uses the mcp-remote bridge and needs Node.js.', code: JSON.stringify({ mcpServers: { twiggy: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${TWIGGY_AUTH}'], env: { TWIGGY_AUTH: `Bearer ${token}` } } } }, null, 2) },
+  { name: 'Claude Desktop', note: 'Add this to claude_desktop_config.json and restart the app. It uses the mcp-remote bridge and needs Node.js.', code: JSON.stringify({ mcpServers: { twiggy: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${TWIGGY_AUTH}', '--no-oauth'], env: { TWIGGY_AUTH: `Bearer ${token}` } } } }, null, 2) },
   { name: 'MCP Inspector', note: 'Run the command, choose Streamable HTTP, enter the address, and add the header.', code: `npx @modelcontextprotocol/inspector\n\nURL:    ${url}\nHeader: Authorization: Bearer ${token}` },
 ];
 const date = (iso: string) => iso.slice(0, 10);
