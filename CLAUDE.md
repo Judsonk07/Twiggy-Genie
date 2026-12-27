@@ -55,4 +55,4 @@ Next.js 16 (App Router), React 19, strict TypeScript, Tailwind 4, Postgres via D
 - [x] 6 Web UI
 - [x] 7 Evals (38 of 40, 0 violations, gemini-3.5-flash-lite)
 - [ ] 8 Good to have and bonus (built; voice with a microphone outstanding)
-- [ ] 9 Docs and deployment (docs and clean-clone check done; deployment and live smoke test outstanding)
+- [x] 9 Docs and deployment (live smoke test passed on https://twiggy-genie-zeta-nine.vercel.app)

@@ -9,7 +9,7 @@ The rules that matter are in code, not in a prompt. A dish with your allergen ca
 
 Prices are what you see. There are no delivery fees, taxes or other extra fees. Restaurants, orders and deliveries are simulated.
 
-**Live address:** not deployed yet. See [Deploy](#deploy).
+**Live address:** https://twiggy-genie-zeta-nine.vercel.app (MCP server: `https://twiggy-genie-zeta-nine.vercel.app/mcp`)
 
 | Preview before ordering | Live tracking |
 |---|---|
@@ -164,7 +164,7 @@ Full run: [evals/results/2026-12-27T13-03-29-982Z.md](evals/results/2026-12-27T1
 | `npm run test:browser` | Full flow in Chrome on desktop and phone width. Needs a build and Chrome |
 | `npm run eval:mcp` | Scripted safety tasks. Needs a running server |
 | `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--rpm 15` (stays under a provider's limit on calls per minute), `--extra`, `--no-save` |
-| `npm run smoke -- <address>` | Quick check of a deployment |
+| `npm run smoke -- <address>` | Quick check of a deployment, including the chat and `APP_URL`. Creates a few test users and orders |
 | `npm run db:setup` | Creates and fills the database. Safe to repeat |
 
 The scripts use `http://localhost:3000` unless `EVAL_BASE_URL` is set.
@@ -197,8 +197,9 @@ For Vercel with Neon or Supabase:
    ```
    In PowerShell: `$env:DATABASE_URL="<direct address>"; npm run db:setup`
 3. Import the repository in Vercel. Set `DATABASE_URL` (pooled), `AUTH_SECRET` (`openssl rand -base64 32`), `APP_URL` (`https://<your-project>.vercel.app`, no slash at the end), `LLM_PROVIDER`, `LLM_MODEL` and the provider key for Production.
-4. Deploy. In Settings → Deployment Protection, make sure the production address is public. Otherwise assistants, and Genie itself, get a login page instead of `/mcp`.
-5. Check it: `npm run smoke -- https://<your-project>.vercel.app`
+4. In Settings → Functions, choose the region closest to the database. With the app in Washington and the database in Sydney, one order over MCP took 39 seconds. With both in Sydney it took 3.6.
+5. Deploy. In Settings → Deployment Protection, make sure the production address is public. Otherwise assistants, and Genie itself, get a login page instead of `/mcp`.
+6. Check it: `npm run smoke -- https://<your-project>.vercel.app`
 
 The chat, MCP and tracking routes ask for at most 60 seconds, which is inside the limits of Vercel's free plan.
 
