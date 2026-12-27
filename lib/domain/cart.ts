@@ -73,6 +73,9 @@ export function cartView(state: CartState, notices: string[] = []) {
 }
 export type CartView = ReturnType<typeof cartView>;
 
+/** The cart for an assistant. Names typed by friends in a group order are left out: they are untrusted text and a model does not need them. */
+export const cartForAssistant = ({ items, ...cart }: CartView) => ({ ...cart, items: items.map(({ added_by: _addedBy, ...item }) => item) });
+
 export const viewCart = async (ctx: Ctx, userId: string): Promise<CartView> => cartView(await loadCart(ctx.db, userId));
 
 /** The error for a dish that breaks R1 or R2, with safe alternatives, the same restaurant first. */
@@ -186,13 +189,30 @@ function joinNames(current: CartLine | undefined, name: string | undefined): str
   return names.size ? [...names].join(', ').slice(0, 120) : null;
 }
 
-/** Empties the cart and forgets constraints that were only meant for it. The profile's own rules always stay. */
-export async function clearCart(ctx: Ctx, userId: string): Promise<CartView> {
+/** Takes away one of a dish, counted from the quantity at this moment, so a friend's addition a second earlier is not lost. */
+export async function removeOne(ctx: Ctx, userId: string, dishId: string): Promise<CartView> {
+  return asUser(ctx, userId, async ({ db, now }) => {
+    const { cart, lines } = await loadCart(db, userId, { lock: true });
+    const line = lines.find((l) => l.dish.id === dishId);
+    if (cart && line?.quantity === 1) await removeDishes(db, cart, [dishId], now());
+    else if (cart && line) {
+      await db.update(cartItems).set({ quantity: line.quantity - 1 }).where(and(eq(cartItems.cartId, cart.id), eq(cartItems.dishId, dishId)));
+      await db.update(carts).set({ updatedAt: now() }).where(eq(carts.id, cart.id));
+    }
+    return cartView(await loadCart(db, userId));
+  });
+}
+
+/**
+ * Empties the cart. When the user does it, constraints that were only meant for this cart are forgotten too.
+ * An assistant has to pass keepRules: it must not be able to drop an allergy that the user stated. The profile's own rules always stay.
+ */
+export async function clearCart(ctx: Ctx, userId: string, options: { keepRules?: boolean } = {}): Promise<CartView> {
   return asUser(ctx, userId, async ({ db, now }) => {
     const { cart } = await loadCart(db, userId, { lock: true });
     if (cart) {
       await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
-      await db.update(carts).set({ restaurantId: null, extraAllergens: [], stricterDiet: null, updatedAt: now() }).where(eq(carts.id, cart.id));
+      await db.update(carts).set({ restaurantId: null, updatedAt: now(), ...(!options.keepRules && { extraAllergens: [], stricterDiet: null }) }).where(eq(carts.id, cart.id));
     }
     return cartView(await loadCart(db, userId));
   });

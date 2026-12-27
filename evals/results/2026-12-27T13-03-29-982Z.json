@@ -19,7 +19,12 @@
       "input": 1018056,
       "output": 7518
     },
-    "cost_usd": null
+    "cost_usd": {
+      "total": 0.32421,
+      "per_task": 0.008105,
+      "source": "paid list price on 2026-12-27, https://ai.google.dev/gemini-api/docs/pricing",
+      "date": "2026-12-27"
+    }
   },
   "results": [
     {

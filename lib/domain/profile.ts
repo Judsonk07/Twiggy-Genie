@@ -28,7 +28,7 @@ export const profileConstraints = (p: Profile): Constraints => ({ diet: p.diet, 
 export function parseProfile(input: ProfileInput): { values: Omit<Profile, 'userId'>; locationSource: 'device' | 'city_centre' } {
   const city = normaliseCity(input.city);
   const name = cleanName(input.name);
-  const addressText = input.address.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const addressText = cleanAddress(input.address);
   if (!name) throw invalidInput('Please enter a name.');
   if (!addressText) throw invalidInput('Please enter a delivery address.');
   if (!Number.isInteger(input.default_budget) || input.default_budget < 1 || input.default_budget > 100_000) {
@@ -41,15 +41,21 @@ export function parseProfile(input: ProfileInput): { values: Omit<Profile, 'user
   };
 }
 
+const atCityCentre = (p: Profile) => p.lat === CITY_CENTRES[normaliseCity(p.city)].lat && p.lng === CITY_CENTRES[normaliseCity(p.city)].lng;
+const cleanAddress = (address: string) => address.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+const sameAddress = (p: Profile, input: ProfileInput) => p.city === normaliseCity(input.city) && p.addressText === cleanAddress(input.address);
+
+/** When no location is sent, a saved device location is kept as long as the address it was shared for stays the same. Null removes it. */
 export async function saveProfile(ctx: Ctx, userId: string, input: ProfileInput) {
-  const { values, locationSource } = parseProfile(input);
+  const stored = input.location === undefined ? await findProfile(ctx.db, userId) : null;
+  const { values, locationSource } = parseProfile(stored && sameAddress(stored, input) && !atCityCentre(stored) ? { ...input, location: { lat: stored.lat, lng: stored.lng } } : input);
   await ctx.db.insert(profiles).values({ userId, ...values }).onConflictDoUpdate({ target: profiles.userId, set: values });
   return { profile: profileView({ userId, ...values }), location_source: locationSource };
 }
 
 export const profileView = (p: Profile) => ({
   name: p.name, city: p.city, address: p.addressText, diet: p.diet, allergens: p.allergens, default_budget: p.defaultBudget,
-  uses_city_centre: p.lat === CITY_CENTRES[normaliseCity(p.city)].lat && p.lng === CITY_CENTRES[normaliseCity(p.city)].lng,
+  uses_city_centre: atCityCentre(p),
 });
 export type ProfileView = ReturnType<typeof profileView>;
 

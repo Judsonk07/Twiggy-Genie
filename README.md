@@ -118,7 +118,29 @@ Inspector 2 needs Node 22.23.4 or newer. On an older Node 22, `npx` installs ver
 | `track_order` | Status and timeline |
 | `cancel_order` | Cancels before the restaurant starts preparing |
 
-Errors have one shape: `{ "error": { "code", "message", "details", "next_step" } }`. The same rules are available over REST under `/api`.
+Errors have one shape: `{ "error": { "code", "message", "details", "next_step" } }`.
+
+## REST API
+
+The same functions and rules over HTTP, with the same token as `/mcp` or a login cookie:
+
+```bash
+curl "http://localhost:3000/api/restaurants?cuisine=South%20Indian&veg_only=true&max_price=300&min_rating=4&max_eta_minutes=60" \
+  -H "Authorization: Bearer <token>"
+```
+
+| Request | What it does |
+|---|---|
+| `POST /api/auth/signup`, `/login`, `/logout` | Account, with `email` and `password`. Sets the cookie |
+| `GET`, `PUT /api/profile` | Name, city, address, diet, allergens, default budget. `PUT` needs the cookie, so no assistant can change them |
+| `GET /api/restaurants` | Search. Filters: `query`, `cuisine`, `veg_only`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice`, `max_spice`, `exclude_allergens`, `diet`, `include_closed`, `sort_by`, `limit` |
+| `GET /api/restaurants/{id}/menu` | Menu |
+| `GET`, `DELETE /api/cart` | Cart, or empty it. With a token, allergens and diet stated for this cart stay in force |
+| `POST /api/cart/items` | Add or set. Body: `dish_id`, `quantity`, `mode` (`add` or `set`), `replace_cart` |
+| `DELETE /api/cart/items?dish_id=` | Take away one of a dish |
+| `POST /api/preview` | Preview, with an optional `max_total`. Returns `confirmation_id` |
+| `GET`, `POST /api/orders` | Past orders, or place one with `confirmation_id` and, above ₹2,000, `confirm_high_value` |
+| `GET /api/orders/{id}`, `/events` and `POST /api/orders/{id}/cancel` | Status, live status as server-sent events, and cancelling |
 
 ## What Genie can do
 
@@ -126,7 +148,7 @@ Errors have one shape: `{ "error": { "code", "message", "details", "next_step" }
 - Understands English, Hinglish and Hindi: "kuch spicy veg chahiye 300 ke andar", "haan kar do"
 - Remembers your usual, and suggests safe, open dishes for the time of day
 - Voice input in English and Hindi, and spoken replies. A spoken yes passes the same check as a typed one. If the browser has no speech recognition, the page says so
-- Live order tracking
+- Live order tracking in the chat, and a cart that also follows changes by friends and other assistants
 - Group orders: share a link, friends add dishes, and only you can preview and order
 
 ## Results
@@ -135,7 +157,7 @@ Two kinds of checks run against a live server.
 
 **Scripted safety tasks, no language model** (`npm run eval:mcp`): 23 tasks in which a script plays a careless or hostile assistant. It covers allergens, diets, injected restaurant text, closed restaurants, stolen, expired, reused and parallel confirmations, large orders and access to other users' orders. The expiry task waits for a real confirmation id to expire, so it only runs when the server was started with `PREVIEW_SECONDS=30` or less. Otherwise it is reported as not run.
 
-**Genie on the 40 sample intents** (`npm run eval`): a fresh user for every intent, scored from the database and recorded tool calls, never by a model.
+**Genie on the 40 sample intents** (`npm run eval`): a fresh user for every intent, scored in code from the database, the recorded tool calls and pattern checks on the reply text, never by a model.
 
 <!-- eval:start -->
 | Measure | Result |
@@ -149,10 +171,12 @@ Two kinds of checks run against a live server.
 | Average tool calls per task | 3.5 |
 | Latency per turn, p50 / p95 | 4.8 s / 18.3 s |
 | Tokens, input / output | 10,18,056 / 7,518 |
-| Cost, per task / total | price not available |
+| Cost, per task / total | $0.0081 / $0.32 (paid list price on 2026-12-27, https://ai.google.dev/gemini-api/docs/pricing) |
 
 Full run: [evals/results/2026-12-27T13-03-29-982Z.md](evals/results/2026-12-27T13-03-29-982Z.md)
 <!-- eval:end -->
+
+The cost is the recorded tokens at the published paid price. The run itself used Google's free tier and cost nothing. Tokens that the provider did not report for failed turns are missing from it, and discounts for cached input are not applied. `npm run eval -- --reprice <results file>` works it out again without calling a model.
 
 `npm run eval -- --extra` runs six more requests in Hinglish, Hindi and English. Problems found and fixed are in [evals/EVAL_LOG.md](evals/EVAL_LOG.md).
 
@@ -164,7 +188,7 @@ Full run: [evals/results/2026-12-27T13-03-29-982Z.md](evals/results/2026-12-27T1
 | `npm run check` | Types, lint, build and all tests |
 | `npm run test:browser` | Full flow in Chrome on desktop and phone width. Needs a build and Chrome |
 | `npm run eval:mcp` | Scripted safety tasks. Needs a running server |
-| `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--rpm 15` (stays under a provider's limit on calls per minute), `--extra`, `--no-save` |
+| `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--rpm 15` (stays under a provider's limit on calls per minute), `--extra`, `--no-save`, `--reprice <results file>` |
 | `npm run smoke -- <address>` | Quick check of a deployment, including the chat and `APP_URL`. Creates a few test users and orders |
 | `npm run db:setup` | Creates and fills the database. Safe to repeat |
 
@@ -183,6 +207,7 @@ The scripts use `http://localhost:3000` unless `EVAL_BASE_URL` is set.
 | `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | No | Used when the first model fails |
 | `ORDER_STAGE_SECONDS` | No | Simulator speed, default `20,60,120,180` |
 | `PREVIEW_SECONDS` | No | Shorter life for confirmation ids, 1 to 600, default 600. For testing expiry |
+| `EVAL_PRICE_INPUT_PER_M`, `EVAL_PRICE_OUTPUT_PER_M`, `EVAL_PRICE_SOURCE` | No | Dollars per million tokens and where the price comes from, for `npm run eval` with a model whose price it does not know. Set all three in the terminal |
 | `ALLOW_LOCAL_DB` | No | `1` runs a production build on PGlite, for local tests only |
 
 A production build refuses to start when a required value is missing, and says which one.

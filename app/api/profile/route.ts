@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getProfile, profileView, saveProfile } from '@/lib/domain/profile';
-import { readBody, userRoute } from '@/lib/http/api';
+import { appRoute, readBody, userRoute } from '@/lib/http/api';
 
 const body = z.object({
   name: z.string().min(1).max(80), city: z.string().min(1).max(60), address: z.string().min(1).max(200), diet: z.string().max(40),
@@ -9,4 +9,4 @@ const body = z.object({
 });
 
 export const GET = userRoute(async ({ ctx, userId }) => profileView(await getProfile(ctx.db, userId)));
-export const PUT = userRoute(async ({ req, ctx, userId }) => saveProfile(ctx, userId, await readBody(req, body)));
+export const PUT = appRoute(async ({ req, ctx, userId }) => saveProfile(ctx, userId, await readBody(req, body)));

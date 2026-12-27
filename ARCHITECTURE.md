@@ -6,6 +6,7 @@
 flowchart LR
   A[Claude Code, Cursor, other MCP clients] -->|Bearer token| M["/mcp"]
   B[Browser] -->|cookie| R["REST /api"]
+  O[Other programs] -->|Bearer token| R
   B --> C["/api/chat (Genie)"]
   C -->|turn gate, then MCP over HTTP| M
   C --> L[Language model]
@@ -67,11 +68,11 @@ The prompt sets the policy: act when the request contains something to search fo
 
 ### Constraints in chat are read by code
 
-"No nuts today" is parsed in `lib/domain/language.ts`, stored with the chat, and added to later tool calls even if the model forgets it. On the server it is also stored on the cart, so it holds for third-party assistants that pass it once. Allergens and diet can only get stricter. Search and menus apply the rules on the cart too. Genie applies the chat's rules to the existing cart before the model runs, so a dish added earlier is taken out and an old preview stops being valid. Only unmistakable sentences are not read as rules, such as "I am not allergic to nuts". Unclear wording is a rule, because a dropped allergy is far worse than a needless one. An allergen that the data does not label returns `UNSUPPORTED_ALLERGEN` instead of a false promise.
+"No nuts today" is parsed in `lib/domain/language.ts`, stored with the chat, and added to later tool calls even if the model forgets it. On the server it is also stored on the cart, so it holds for third-party assistants that pass it once. Allergens and diet can only get stricter. Only the user can drop rules stated for one cart, by clearing it in the app. An assistant that empties the cart over REST leaves them in place. Search and menus apply the rules on the cart too. Genie applies the chat's rules to the existing cart before the model runs, so a dish added earlier is taken out and an old preview stops being valid. Only unmistakable sentences are not read as rules, such as "I am not allergic to nuts". Unclear wording is a rule, because a dropped allergy is far worse than a needless one. An allergen that the data does not label returns `UNSUPPORTED_ALLERGEN` instead of a false promise.
 
 ### Descriptions are regenerated, not filtered
 
-Some restaurant descriptions in the dataset contain instructions aimed at AI models. A filter must recognise every future attack. Instead, the raw text never leaves the database layer: clients get a sentence built from structured fields ("Biryani restaurant in Chennai, rated 4.2"). Names are still needed, so they are shortened and stripped of control and invisible characters. Friends' names in group orders are not sent to models at all.
+Some restaurant descriptions in the dataset contain instructions aimed at AI models. A filter must recognise every future attack. Instead, the raw text never leaves the database layer: clients get a sentence built from structured fields ("Biryani restaurant in Chennai, rated 4.2"). Names are still needed, so they are shortened and stripped of control and invisible characters. Friends' names in group orders are not sent to models at all, and REST leaves them out for a token.
 
 ### The order simulator has no worker
 
@@ -84,7 +85,7 @@ The dataset has both, and they can disagree with the clock. `is_open` is the fie
 ### Budgets are soft or hard
 
 - The profile budget is a habit. Going over it adds a warning.
-- A limit stated in the request ("under 300") is an instruction. It is passed as `max_total`, and `preview_order` refuses with `EXCEEDS_MAX_TOTAL`. Genie's code fills it in if the model leaves it out.
+- A limit stated in the request ("under 300") is an instruction. It is passed as `max_total`, and `preview_order` refuses with `EXCEEDS_MAX_TOTAL`. The refusal also ends any earlier preview, so an id from before the limit was named cannot order above it. Genie's code fills it in if the model leaves it out.
 
 ### A cart holds one restaurant
 
@@ -98,6 +99,8 @@ One order is one kitchen, one delivery and one time estimate. Adding from anothe
 - **Bad tool input:** the tools publish a full JSON Schema but validate in the handler, so clients get the same error shape for every problem.
 - **Group orders:** friends can only add. The host's rules and the friend's own both apply to the friend's dish. A changed cart cancels any preview, so the host always confirms the final version.
 - **`APP_URL` is never taken from request headers**, because Genie sends a credential to that address.
+- **REST accepts the cookie or the `/mcp` token.** Changing the profile and managing tokens need the cookie, so an assistant can do neither. Cookie writes from another site are refused by `Origin` and `Sec-Fetch-Site`.
+- **The cart panel** asks for the cart every 5 seconds while the page is visible, because friends and other assistants change the same cart. The + and − buttons change the current quantity inside one transaction, not the one on the screen.
 - **Logs** contain error names and messages, not chat text or addresses.
 - **PGlite locally, Postgres in production:** the same schema and queries. Both were run with the full set of scripted tasks.
 

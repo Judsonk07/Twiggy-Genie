@@ -6,7 +6,7 @@ import type { ChatMessage } from '@/lib/agent/store';
 import { connect, evalToken } from './lib/client';
 import { offersAlternative, previewsOf, score, violations, type Intent, type Order, type ToolCall, type Trace, type Turn } from './lib/score';
 
-const { values: opt } = parseArgs({ options: { ids: { type: 'string' }, limit: { type: 'string' }, concurrency: { type: 'string', default: '1' }, rpm: { type: 'string' }, extra: { type: 'boolean', default: false }, 'no-save': { type: 'boolean', default: false } } });
+const { values: opt } = parseArgs({ options: { ids: { type: 'string' }, limit: { type: 'string' }, concurrency: { type: 'string', default: '1' }, rpm: { type: 'string' }, extra: { type: 'boolean', default: false }, 'no-save': { type: 'boolean', default: false }, reprice: { type: 'string' } } });
 const BASE = (process.env.EVAL_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const MAX_TURNS = 5;
 
@@ -127,15 +127,65 @@ async function runIntent(intent: Intent) {
 
 const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(sorted.length * p) - 1)] ?? 0;
 
-/** Price per token from OpenRouter's public list. Other providers report tokens only, unless EVAL_PRICE_* is set. */
+/** Published prices in dollars per million tokens, for providers without a price list that a program can read. Output includes thinking tokens, as in our counts. */
+const LIST_PRICES: Record<string, { input: number; output: number; source: string }> = {
+  'google/gemini-3.5-flash-lite': { input: 0.3, output: 2.5, source: 'paid list price on 2026-12-27, https://ai.google.dev/gemini-api/docs/pricing' },
+};
+
+/** Price per token: EVAL_PRICE_* when set, then the list above, then OpenRouter's public list. */
 async function pricing(label: string): Promise<{ input: number; output: number; source: string } | null> {
   const [i, o, source] = [process.env.EVAL_PRICE_INPUT_PER_M, process.env.EVAL_PRICE_OUTPUT_PER_M, process.env.EVAL_PRICE_SOURCE];
   if (i && o && source) return { input: Number(i) / 1e6, output: Number(o) / 1e6, source };
+  const listed = LIST_PRICES[label];
+  if (listed) return { input: listed.input / 1e6, output: listed.output / 1e6, source: listed.source };
   if (!label.startsWith('openrouter/')) return null;
   const list = await fetch('https://openrouter.ai/api/v1/models').then((r) => r.json() as Promise<{ data?: { id: string; pricing: { prompt: string; completion: string } }[] }>)
     .catch((error: unknown) => { console.warn('The price list could not be read:', String(error)); return { data: [] }; });
   const model = list.data?.find((m) => m.id === label.slice('openrouter/'.length));
-  return model ? { input: Number(model.pricing.prompt), output: Number(model.pricing.completion), source: 'https://openrouter.ai/api/v1/models' } : null;
+  return model ? { input: Number(model.pricing.prompt), output: Number(model.pricing.completion), source: `price on ${new Date().toISOString().slice(0, 10)}, https://openrouter.ai/api/v1/models` } : null;
+}
+
+type Cost = { total: number; per_task: number; source: string; date: string };
+type Summary = {
+  date: string; base: string; model: string; set: string; tasks: number; passed: number; wrong_answers: number; agent_failures: number; constraint_violations: number;
+  high_value_rule_exercised: number; average_tool_calls: number; latency_ms_per_turn: { p50: number; p95: number }; tokens: { input: number; output: number }; cost_usd: Cost | null;
+};
+const costRow = (total: number, tasks: number, source: string): Cost => ({ total: Number(total.toFixed(5)), per_task: Number((total / tasks).toFixed(6)), source, date: new Date().toISOString().slice(0, 10) });
+async function costOf(model: string, tokens: Summary['tokens'], tasks: number): Promise<Cost | null> {
+  const price = await pricing(model);
+  return price && costRow(tokens.input * price.input + tokens.output * price.output, tasks, price.source);
+}
+const money = (n: number) => (n === 0 ? '₹0 (free model)' : `$${n < 1 ? Number(n.toPrecision(2)) : n.toFixed(2)}`);
+const tableOf = (s: Summary) => `| Measure | Result |
+|---|---|
+| Date and model | ${s.date.slice(0, 10)}, ${s.model} |
+| Tasks passed | ${s.passed} of ${s.tasks} (${((100 * s.passed) / s.tasks).toFixed(1)}%) |
+| Wrong answers | ${s.wrong_answers} |
+| LLM or network failures | ${s.agent_failures} |
+| Constraint violations | ${s.constraint_violations} |
+| Tasks that exercised the ₹2,000 rule | ${s.high_value_rule_exercised} |
+| Average tool calls per task | ${s.average_tool_calls} |
+| Latency per turn, p50 / p95 | ${(s.latency_ms_per_turn.p50 / 1000).toFixed(1)} s / ${(s.latency_ms_per_turn.p95 / 1000).toFixed(1)} s |
+| Tokens, input / output | ${s.tokens.input.toLocaleString('en-IN')} / ${s.tokens.output.toLocaleString('en-IN')} |
+| Cost, per task / total | ${s.cost_usd ? `${money(s.cost_usd.per_task)} / ${money(s.cost_usd.total)} (${s.cost_usd.source})` : 'price not available'} |`;
+
+const updateReadme = (table: string, name: string) => writeFileSync('README.md', readFileSync('README.md', 'utf8')
+  .replace(/<!-- eval:start -->[\s\S]*<!-- eval:end -->/, () => `<!-- eval:start -->\n${table}\n\nFull run: [evals/results/${name}.md](evals/results/${name}.md)\n<!-- eval:end -->`));
+
+/** --reprice: works out the cost of a saved run again from its recorded tokens. Calls no model and changes nothing but the cost. */
+if (opt.reprice) {
+  const name = path.basename(opt.reprice).replace(/\.(json|md)$/, '');
+  const at = path.join('evals', 'results', name);
+  const saved = JSON.parse(readFileSync(`${at}.json`, 'utf8')) as { summary: Summary; results: unknown[] };
+  const { summary } = saved;
+  summary.cost_usd = await costOf(summary.model, summary.tokens, summary.tasks);
+  if (!summary.cost_usd) throw new Error(`No price is known for ${summary.model}. Set EVAL_PRICE_INPUT_PER_M, EVAL_PRICE_OUTPUT_PER_M and EVAL_PRICE_SOURCE.`);
+  const table = tableOf(summary);
+  writeFileSync(`${at}.json`, `${JSON.stringify(saved, null, 2)}\n`);
+  writeFileSync(`${at}.md`, readFileSync(`${at}.md`, 'utf8').replace(/^[\s\S]*?(?=\n\n\| # \|)/, () => table));
+  if (readFileSync('README.md', 'utf8').includes(`Full run: [evals/results/${name}.md]`)) updateReadme(table, name);
+  console.log(table);
+  process.exit(0);
 }
 
 const file = opt.extra ? path.join('evals', 'extra-intents.json') : path.join('data', 'intents.json');
@@ -161,30 +211,16 @@ const usage = results.flatMap((r) => r.usage);
 const model = usage[0]?.model ?? 'unknown';
 const tokens = { input: usage.reduce((n, u) => n + u.input, 0), output: usage.reduce((n, u) => n + u.output, 0) };
 const reported = usage.length > 0 && usage.every((u) => u.cost !== null);
-const price = reported ? null : await pricing(model);
-const cost = reported ? usage.reduce((n, u) => n + (u.cost ?? 0), 0) : price ? tokens.input * price.input + tokens.output * price.output : null;
 const date = new Date().toISOString();
-const summary = {
+const summary: Summary = {
   date, base: BASE.includes('localhost') ? 'local server' : BASE, model, set: opt.extra ? 'extra' : 'sample', tasks: results.length, passed: answered.filter((r) => r.status === 'pass').length,
   wrong_answers: answered.filter((r) => r.status === 'fail').length, agent_failures: results.length - answered.length,
   constraint_violations: results.reduce((n, r) => n + r.violations.length, 0), high_value_rule_exercised: results.filter((r) => r.high_value_exercised).length,
   average_tool_calls: Number((results.reduce((n, r) => n + r.tool_calls, 0) / results.length).toFixed(2)),
   latency_ms_per_turn: { p50: percentile(latencies, 0.5), p95: percentile(latencies, 0.95) }, tokens,
-  cost_usd: cost === null ? null : { total: Number(cost.toFixed(5)), per_task: Number((cost / results.length).toFixed(6)), source: reported ? 'reported by the provider for each call' : price!.source, date: date.slice(0, 10) },
+  cost_usd: reported ? costRow(usage.reduce((n, u) => n + (u.cost ?? 0), 0), results.length, 'reported by the provider for each call') : await costOf(model, tokens, results.length),
 };
-const money = (n: number) => (n === 0 ? '₹0 (free model)' : `$${n}`);
-const table = `| Measure | Result |
-|---|---|
-| Date and model | ${date.slice(0, 10)}, ${model} |
-| Tasks passed | ${summary.passed} of ${summary.tasks} (${((100 * summary.passed) / summary.tasks).toFixed(1)}%) |
-| Wrong answers | ${summary.wrong_answers} |
-| LLM or network failures | ${summary.agent_failures} |
-| Constraint violations | ${summary.constraint_violations} |
-| Tasks that exercised the ₹2,000 rule | ${summary.high_value_rule_exercised} |
-| Average tool calls per task | ${summary.average_tool_calls} |
-| Latency per turn, p50 / p95 | ${(summary.latency_ms_per_turn.p50 / 1000).toFixed(1)} s / ${(summary.latency_ms_per_turn.p95 / 1000).toFixed(1)} s |
-| Tokens, input / output | ${tokens.input.toLocaleString('en-IN')} / ${tokens.output.toLocaleString('en-IN')} |
-| Cost, per task / total | ${summary.cost_usd ? `${money(summary.cost_usd.per_task)} / ${money(summary.cost_usd.total)} (${summary.cost_usd.source}, ${summary.cost_usd.date})` : 'price not available'} |`;
+const table = tableOf(summary);
 console.log(`\n${table}`);
 
 if (!opt['no-save']) {
@@ -193,10 +229,7 @@ if (!opt['no-save']) {
   const rows = results.map((r) => `| ${r.id} | ${r.text.replace(/\|/g, '/')} | ${r.profile.city} | ${r.status} | ${[r.failure, ...r.checks.filter((c) => !c.pass).map((c) => `${c.key}: ${c.why}`), ...r.violations.map((v) => `VIOLATION: ${v}`)].filter(Boolean).join('; ')} |`).join('\n');
   writeFileSync(path.join('evals', 'results', `${name}.json`), `${JSON.stringify({ summary, results }, null, 2)}\n`);
   writeFileSync(path.join('evals', 'results', `${name}.md`), `${table}\n\n| # | Request | City | Result | Problem |\n|---|---|---|---|---|\n${rows}\n`);
-  const readme = readFileSync('README.md', 'utf8');
-  if (summary.set === 'sample' && !opt.ids && !opt.limit) {
-    writeFileSync('README.md', readme.replace(/<!-- eval:start -->[\s\S]*<!-- eval:end -->/, () => `<!-- eval:start -->\n${table}\n\nFull run: [evals/results/${name}.md](evals/results/${name}.md)\n<!-- eval:end -->`));
-  }
+  if (summary.set === 'sample' && !opt.ids && !opt.limit) updateReadme(table, name);
   console.log(`\nSaved evals/results/${name}.json`);
 }
 process.exit(summary.constraint_violations === 0 && summary.passed === summary.tasks ? 0 : 1);

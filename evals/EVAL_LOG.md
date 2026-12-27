@@ -49,4 +49,13 @@ After the phases above, the code was reviewed against the specification. All tes
 | "You sure" without a question mark placed an order | "You" was a filler word | It is no longer one |
 | One dropped connection ended a whole evaluation run | Only the first request was guarded | Every network step counts as a failure of that task only |
 
+A second check against the project brief found four more:
+
+| Failure | Cause | Change |
+|---|---|---|
+| After a refused preview with a limit of ₹300, the id of an earlier preview still ordered ₹343 | The limit was checked before older previews were ended, so a refusal left them open | Older previews end first, and the refusal is saved |
+| "Yes, order it" was not taken as a yes | The longest phrase won, so "yes order" left "it" over | Every way to split the message is tried |
+| Changing only the diet moved a saved device location to the city centre | The form sends no location unless it is shared again | It is kept until the address or city changes |
+| A friend's dish did not appear in the open cart, and + could undo it | The page read the cart only after its own actions | The cart is read every 5 seconds, and + adds to the current cart |
+
 The first version of the "not allergic" fix was itself wrong: "no dairy, peanut allergy" lost both allergies. A second review caught it before it was committed. The rules were made narrower, and the old and new readers were compared on 13,440 generated sentences. The only allergies the new one drops are explicit denials ("I am not allergic to peanuts"), a named dish that is turned down for another one, and "is there no paneer?".

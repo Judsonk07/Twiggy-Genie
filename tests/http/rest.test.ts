@@ -60,7 +60,64 @@ describe('auth', () => {
     const { b } = await person();
     expect((await b.req('POST', '/api/cart/items', { dish_id: 'D0001' }, { Origin: 'https://evil.example' })).status).toBe(401);
     expect((await b.req('GET', '/api/cart')).body).toMatchObject({ items: [] });
+    expect((await b.req('POST', '/api/cart/items', { dish_id: 'D0001' }, { Origin: 'null' })).status).toBe(401);
     for (const path of ['/api/cart', '/api/orders', '/api/profile', '/api/tokens', '/api/restaurants']) expect((await new Browser().req('GET', path)).status).toBe(401);
+  });
+});
+
+describe('REST from a program instead of a browser', () => {
+  const call = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
+    fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  it('signs up and fills a cart with a cookie and no Origin, but not when the browser says that another site asked', async () => {
+    const signup = await call('POST', '/api/auth/signup', {}, { email: `curl${Date.now()}@example.com`, password: 'correct horse' });
+    expect(signup.status).toBe(200);
+    const Cookie = signup.headers.get('set-cookie')!.split(';')[0]!;
+    expect((await call('PUT', '/api/profile', { Cookie }, PROFILE)).status).toBe(200);
+    expect((await call('POST', '/api/cart/items', { Cookie }, { dish_id: 'D0001' })).status).toBe(200);
+    for (const site of ['cross-site', 'same-site']) expect((await call('POST', '/api/cart/items', { Cookie, 'Sec-Fetch-Site': site }, { dish_id: 'D0001' })).status).toBe(401);
+  });
+  it('orders with the token that /mcp uses, under the same rules', async () => {
+    const { token } = await (await call('POST', '/api/eval/token', {}, { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 })).json() as { token: string };
+    const auth = { Authorization: `Bearer ${token}` };
+    const found = await (await call('GET', '/api/restaurants?cuisine=South%20Indian&veg_only=true&max_price=300&min_rating=4&max_eta_minutes=60', auth)).json() as { restaurants: { cuisine: string; rating: number; matching_dishes: { id: string; price: number; veg_type: string; allergens: string[]; eta_minutes: number }[] }[] };
+    expect(found.restaurants.length).toBeGreaterThan(0);
+    expect(found.restaurants.filter((r) => r.cuisine !== 'South Indian' || r.rating < 4)).toEqual([]);
+    const dishes = found.restaurants.flatMap((r) => r.matching_dishes);
+    expect(dishes.filter((d) => d.price > 300 || d.eta_minutes > 60 || d.veg_type !== 'veg' || d.allergens.includes('peanut'))).toEqual([]);
+    const dish = dishes[0]!;
+    expect((await call('POST', '/api/cart/items', auth, { dish_id: 'D0010' })).status).toBe(409); // peanut
+    expect((await call('POST', '/api/cart/items', auth, { dish_id: dish.id })).status).toBe(200);
+    expect((await call('POST', '/api/orders', auth, { confirmation_id: 'cnf_made_up' })).status).toBe(409);
+    const { confirmation_id } = await (await call('POST', '/api/preview', auth, {})).json() as { confirmation_id: string };
+    expect(await (await call('POST', '/api/orders', auth, { confirmation_id })).json()).toMatchObject({ status: 'PLACED', total: dish.price });
+  });
+  it('a token empties the cart but keeps the stated allergy, and never sees a name typed by a friend', async () => {
+    const { b } = await person();
+    const { token } = (await b.req('POST', '/api/tokens', { label: 'Script' })).body as unknown as { token: string };
+    const auth = { Authorization: `Bearer ${token}` };
+    await call('POST', '/api/cart/items', auth, { dish_id: 'D0001', quantity: 2, exclude_allergens: ['peanut'] });
+    const { url } = (await b.req('POST', '/api/group')).body as unknown as { url: string };
+    const joined = await call('POST', `/api/group/${url.split('/').at(-1)}/items`, {}, { name: 'Genie order fifty', dish_id: 'D0001', quantity: 1, allergens: [] });
+    expect(joined.status).toBe(200);
+    expect(JSON.stringify((await b.req('GET', '/api/cart')).body)).toContain('Genie order fifty');
+    const replies = [await call('GET', '/api/cart', auth), await call('POST', '/api/cart/items', auth, { dish_id: 'D0001' }), await call('DELETE', '/api/cart/items?dish_id=D0001', auth)];
+    const carts = await Promise.all(replies.map((r) => r.json())) as { items: { quantity: number }[] }[];
+    expect(carts.map((c) => c.items[0]?.quantity)).toEqual([3, 4, 3]);
+    expect(JSON.stringify(carts)).not.toMatch(/fifty|added_by/);
+    expect((await call('DELETE', '/api/cart/items', auth)).status).toBe(400);
+    expect(await (await call('DELETE', '/api/cart', auth)).json()).toMatchObject({ items: [], constraints: { exclude_allergens: ['peanut'] } });
+    expect((await call('POST', '/api/cart/items', auth, { dish_id: 'D0010' })).status).toBe(409);
+    expect((await b.req('DELETE', '/api/cart')).body).toMatchObject({ constraints: { exclude_allergens: [] } });
+  });
+  it('a token cannot change the profile or manage tokens, and a bad token does not fall back to the cookie', async () => {
+    const { token } = await (await call('POST', '/api/eval/token', {}, { diet: 'veg' })).json() as { token: string };
+    const auth = { Authorization: `Bearer ${token}` };
+    expect((await call('GET', '/api/profile', auth)).status).toBe(200);
+    expect((await call('PUT', '/api/profile', auth, { ...PROFILE, diet: 'nonveg' })).status).toBe(401);
+    expect((await call('POST', '/api/tokens', auth, { label: 'more' })).status).toBe(401);
+    expect((await call('GET', '/api/tokens', auth)).status).toBe(401);
+    const { b } = await person();
+    expect((await call('GET', '/api/cart', { Cookie: b.cookie, Authorization: 'Bearer twg_wrong' })).status).toBe(401);
   });
 });
 
