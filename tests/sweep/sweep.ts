@@ -18,7 +18,7 @@ const fits: Record<Diet, (d: Row) => boolean> = {
 };
 const isSafe = (d: Row, who: Who) => fits[who.diet](d) && !who.allergens.some((a) => d.allergens.includes(a));
 
-export const PEOPLE: Who[] = [...DIETS.map((diet) => ({ diet, allergens: [] })), ...ALLERGENS.map((a) => ({ diet: 'nonveg' as const, allergens: [a] }))];
+const PEOPLE: Who[] = [...DIETS.map((diet) => ({ diet, allergens: [] })), ...ALLERGENS.map((a) => ({ diet: 'nonveg' as const, allergens: [a] }))];
 
 /**
  * For each diet and each allergen, over all 3,000 dishes: every unsafe dish is really sent to add_to_cart and must be

@@ -12,8 +12,8 @@ import { Bag, Close, Mic, Send, Speaker, Stop } from '@/components/ui/icons';
 import { rs } from '@/components/ui/labels';
 import { ErrorNote } from '@/components/ui/notes';
 import { CartPanel } from './cart-panel';
-import { isTool, PreviewCard, RichText, ToolLine } from './parts';
-import { errorOf, outputOf } from './tools';
+import { PreviewCard, RichText, ToolLine } from './parts';
+import { errorOf, isTool, outputOf } from './tools';
 import { speak, useVoice, type VoiceLang } from './voice';
 
 type Props = {

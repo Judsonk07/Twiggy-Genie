@@ -4,7 +4,7 @@ import { conversations, messages } from '@/lib/db/schema';
 import type { Ctx } from '@/lib/domain/context';
 import { DomainError, notFound } from '@/lib/domain/errors';
 
-export type ChatMetadata = { conversation_id?: string; model?: string; input_tokens?: number; output_tokens?: number; cost_usd?: number; error?: string };
+export type ChatMetadata = { conversation_id?: string; model?: string; input_tokens?: number; output_tokens?: number; cost_usd?: number };
 export type ChatMessage = UIMessage<ChatMetadata>;
 export type Conversation = typeof conversations.$inferSelect;
 

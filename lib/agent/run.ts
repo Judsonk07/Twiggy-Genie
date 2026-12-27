@@ -44,7 +44,7 @@ export function mergeStated(c: Pick<Conversation, 'extraAllergens' | 'stricterDi
 }
 
 /** A message for the person in the chat. The details go to the server log. */
-export function describeFailure(error: unknown): string {
+function describeFailure(error: unknown): string {
   const cause = RetryError.isInstance(error) ? error.lastError : error;
   // Stored as the result of that call, so the model reads it too. The SDK's own text would repeat the whole input.
   if (InvalidToolInputError.isInstance(cause) || NoSuchToolError.isInstance(cause)) return 'That tool call was not valid. Nothing was changed.';
@@ -160,7 +160,7 @@ export async function runTurn({ ctx, userId, conversationId, text, mcpUrl, model
 }
 
 /** Wraps the tools from the MCP server with the turn gate and with the constraints stated in this chat. */
-export function gateTools(tools: ToolSet, ctx: Ctx, c: Conversation, gate: { confirmationId: string | null; confirmHighValue: boolean }): ToolSet {
+function gateTools(tools: ToolSet, ctx: Ctx, c: Conversation, gate: { confirmationId: string | null; confirmHighValue: boolean }): ToolSet {
   const forgetPreview = () => {
     if (c.pendingPreviewId === null) return Promise.resolve();
     Object.assign(c, { pendingPreviewId: null, previewShownTurn: null, highValueAskedTurn: null });

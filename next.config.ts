@@ -11,8 +11,6 @@ const config: NextConfig = {
   serverExternalPackages: ['@electric-sql/pglite'],
   // Migrations are read from disk when the app runs on PGlite.
   outputFileTracingIncludes: { '/**': ['./lib/db/migrations/**', './data/*.json'] },
-  // Lets a test build live beside a running dev server.
-  distDir: process.env.NEXT_DIST_DIR ?? '.next',
   poweredByHeader: false,
   // Keeps `next dev` from writing AGENTS.md into the project.
   agentRules: false,

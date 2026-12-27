@@ -7,7 +7,7 @@ export type Intent = {
 };
 export type ToolCall = { name: string; args: Record<string, unknown>; code: string | null; out: Record<string, unknown> | null; /** The error text of a refused call. */ error?: string };
 export type Turn = { user: string; reply: string; tools: ToolCall[]; orderBefore: boolean; orderAfter: boolean; ms: number };
-export type Order = { order_id: string; total: number; items: { dish_id: string }[]; delivery_address?: string };
+export type Order = { order_id: string; total: number; items: { dish_id: string }[] };
 export type Trace = { turns: Turn[]; order: Order | null; cartAfterFirst: number };
 export type Check = { key: string; pass: boolean; why: string };
 

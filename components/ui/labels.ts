@@ -6,4 +6,4 @@ export const ALLERGEN_LABEL: Record<Allergen, string> = { dairy: 'Dairy', gluten
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   PLACED: 'Order placed', ACCEPTED: 'Accepted by the restaurant', PREPARING: 'Being prepared', OUT_FOR_DELIVERY: 'Out for delivery', DELIVERED: 'Delivered', CANCELLED: 'Cancelled',
 };
-export const rs = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+export { rupees as rs } from '@/lib/domain/text';

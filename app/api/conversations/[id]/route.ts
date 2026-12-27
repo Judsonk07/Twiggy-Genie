@@ -1,13 +1,4 @@
 import { loadMessages } from '@/lib/agent/store';
-import { errorResponse } from '@/lib/http/api';
-import { requestUser } from '@/lib/http/api';
-import { getCtx } from '@/lib/http/context';
+import { userRoute } from '@/lib/http/api';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
-  try {
-    const ctx = await getCtx();
-    return Response.json({ messages: await loadMessages(ctx, await requestUser(ctx, req), (await params).id) });
-  } catch (error) {
-    return errorResponse(error);
-  }
-}
+export const GET = userRoute(async ({ ctx, userId, params }) => ({ messages: await loadMessages(ctx, userId, params.id ?? '') }));

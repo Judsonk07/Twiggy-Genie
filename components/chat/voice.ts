@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 
 type Recognition = {
-  lang: string; interimResults: boolean; start(): void; stop(): void; abort(): void;
+  lang: string; interimResults: boolean; start(): void; stop(): void;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
 };

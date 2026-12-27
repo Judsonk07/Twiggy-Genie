@@ -20,11 +20,11 @@ export function reply<T>(result: unknown): ToolReply<T> {
 }
 
 /** Connects with the official v2 client. */
-export async function connect(base: string, token: string): Promise<{ call: Call; client: Client; close: () => Promise<void> }> {
+export async function connect(base: string, token: string): Promise<{ call: Call; close: () => Promise<void> }> {
   const client = new Client({ name: 'twiggy-script', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   const call: Call = async <T>(name: string, args: Record<string, unknown> = {}) => reply<T>(await client.callTool({ name, arguments: args }));
-  return { call, client, close: () => client.close() };
+  return { call, close: () => client.close() };
 }
 
 export const connectAs = async (base: string, profile: Record<string, unknown>) => connect(base, await evalToken(base, profile));

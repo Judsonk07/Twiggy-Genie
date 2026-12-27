@@ -22,7 +22,7 @@ export function normaliseCity(input: string): City {
   return city;
 }
 
-export const MAX_KM_FROM_CENTRE = 40;
+const MAX_KM_FROM_CENTRE = 40;
 
 /** Uses a device location only when it is plausibly in the chosen city. */
 export function resolveLocation(city: City, device?: Point | null): Point & { source: 'device' | 'city_centre' } {

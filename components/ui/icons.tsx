@@ -16,9 +16,9 @@ export const Close = icon(<path d="m6 6 12 12M18 6 6 18" />);
 export const Alert = icon(<path d="M12 8v5m0 3.5v.01M12 3 2.5 20h19L12 3Z" />);
 
 /** Twiggy's mark: a twig with two leaves. */
-export function Logo({ className = '' }: Props) {
+export function Logo() {
   return (
-    <span className={`inline-flex items-center gap-1.5 font-display text-2xl font-bold tracking-tight ${className}`}>
+    <span className="inline-flex items-center gap-1.5 font-display text-2xl font-bold tracking-tight">
       <svg viewBox="0 0 28 28" className="size-7 text-beet" aria-hidden="true">
         <path d="M6 25C9 17 13 11 21 4" stroke="currentColor" strokeWidth="3" strokeLinecap="round" fill="none" />
         <path d="M11.500 15.500C5 15 3 11 3 7c5 0 9 2.500 8.500 8.500Z" fill="currentColor" />

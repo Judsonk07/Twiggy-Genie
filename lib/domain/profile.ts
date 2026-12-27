@@ -25,7 +25,7 @@ export const findProfile = async (db: Db, userId: string): Promise<Profile | nul
 
 export const profileConstraints = (p: Profile): Constraints => ({ diet: p.diet, allergens: p.allergens });
 
-export function parseProfile(input: ProfileInput): { values: Omit<Profile, 'userId'>; locationSource: 'device' | 'city_centre' } {
+function parseProfile(input: ProfileInput): { values: Omit<Profile, 'userId'>; locationSource: 'device' | 'city_centre' } {
   const city = normaliseCity(input.city);
   const name = cleanName(input.name);
   const addressText = cleanAddress(input.address);

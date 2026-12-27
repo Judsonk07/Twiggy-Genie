@@ -20,8 +20,8 @@ export type SearchInput = {
 };
 
 /** What "spicy" and "light" mean. */
-export const SPICY = { min: 4, fallbackMin: 3 } as const;
-export const LIGHT = { max: 2 } as const;
+const SPICY = { min: 4, fallbackMin: 3 } as const;
+const LIGHT = { max: 2 } as const;
 
 const FILLER = new Set(('food dish meal item something anything some the a an and or of with for in from me i im am want need please order get find show give '
   + 'good best nice tasty lunch dinner breakfast brunch snack restaurant place near nearby my to eat kuch khana chahiye mujhe under ke andar that arrive').split(' '));
