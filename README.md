@@ -21,8 +21,11 @@ The screenshots come from the automated browser test. The app, tools and orders 
 
 | Where | How |
 |---|---|
-| Website | Sign up with any email address and a password of at least 8 characters. No verification is needed, so a made-up address works |
+| Website, demo account | Email `demo@example.com`, password `twiggy-demo-2026`. Vegetarian, Bengaluru, peanut allergy, budget ₹500 |
+| Website, own account | Sign up with any email address and a password of at least 8 characters. No verification is needed, so a made-up address works |
 | MCP and REST | `POST /api/eval/token` creates a fresh user and returns a token. See [Get a test token](#get-a-test-token) |
+
+The demo account is shared and its password is public, so other people may change its cart and profile. For a clean start, sign up.
 
 ## Feature status
 
