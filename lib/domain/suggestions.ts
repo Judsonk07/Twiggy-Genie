@@ -1,8 +1,9 @@
 import type { Ctx } from './context';
+import { constraintsInForce } from './constraints';
 import { distanceTo, findListings, openInCity } from './catalog';
 import { checkDish } from './guardrails';
 import { usualDish } from './order';
-import { getProfile, profileConstraints } from './profile';
+import { getProfile } from './profile';
 
 export type Meal = 'breakfast' | 'lunch' | 'snack' | 'dinner' | 'late night';
 
@@ -26,10 +27,13 @@ export function mealAt(now: Date): Meal {
 export async function firstMessages(ctx: Ctx, userId: string): Promise<{ meal: Meal; messages: string[] }> {
   const meal = mealAt(ctx.now());
   const [profile, usual] = [await getProfile(ctx.db, userId), await usualDish(ctx, userId)];
-  const pool = (await findListings(ctx.db, openInCity(profile.city)))
-    .filter((l) => MEAL_WORDS[meal].test(l.dish.name) && l.dish.price <= profile.defaultBudget && checkDish(l.dish, profileConstraints(profile)).allowed)
+  const { constraints } = await constraintsInForce(ctx.db, profile);
+  const available = (await findListings(ctx.db, openInCity(profile.city))).filter((l) => checkDish(l.dish, constraints).allowed);
+  const usualIsAvailable = usual !== null && available.some((l) => l.dish.id === usual.dish_id);
+  const pool = available
+    .filter((l) => MEAL_WORDS[meal].test(l.dish.name) && l.dish.price <= profile.defaultBudget)
     .map((l) => ({ name: l.dish.name.replace(/ \((?:Regular|Combo|Large|Special)\)$/, ''), score: l.dish.rating - (l.dish.prepMinutes + distanceTo(l.restaurant, profile).travel) / 60 }))
     .sort((a, b) => b.score - a.score);
   const dishes = [...new Set(pool.map((p) => p.name))].slice(0, 3);
-  return { meal, messages: [...(usual ? ['My usual, please'] : []), ...dishes.map((d) => `${d} for ${meal === 'late night' ? 'a late bite' : meal}`), `Something spicy under ₹${Math.min(300, profile.defaultBudget)}`] };
+  return { meal, messages: [...(usualIsAvailable ? ['My usual, please'] : []), ...dishes.map((d) => `${d} for ${meal === 'late night' ? 'a late bite' : meal}`), `Something spicy under ₹${Math.min(300, profile.defaultBudget)}`] };
 }

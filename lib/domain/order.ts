@@ -9,7 +9,7 @@ import { canCancel, isFinal, statusAt, type OrderStatus } from './lifecycle';
 import { cleanName, rupees } from './text';
 
 export const HIGH_VALUE_LIMIT = 2000;
-export const PREVIEW_MINUTES = 10;
+export const PREVIEW_SECONDS = 600;
 
 const addressOf = ({ profile: p }: CartState): AddressSnapshot => ({ text: p.addressText, city: p.city, lat: p.lat, lng: p.lng });
 
@@ -39,7 +39,7 @@ export async function previewOrder(ctx: Ctx, userId: string, input: { max_total?
     await db.update(orderPreviews).set({ supersededAt: now() })
       .where(and(eq(orderPreviews.userId, userId), isNull(orderPreviews.consumedAt), isNull(orderPreviews.supersededAt)));
     const id = `cnf_${randomBytes(24).toString('base64url')}`;
-    const expiresAt = new Date(now().getTime() + PREVIEW_MINUTES * 60_000);
+    const expiresAt = new Date(now().getTime() + Math.min(ctx.previewSeconds ?? PREVIEW_SECONDS, PREVIEW_SECONDS) * 1000);
     await db.insert(orderPreviews).values({
       id, userId, cartId: cart.id, cartHash: cartHash(state), total: state.total, address: addressOf(state), etaMinutes: eta, createdAt: now(), expiresAt,
     });
@@ -68,7 +68,7 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
         details: { order_id: preview.orderId }, nextStep: 'Use track_order to see the existing order.' }) };
     }
     if (preview.supersededAt) return { failed: new DomainError('CONFIRMATION_INVALID', 'A newer preview replaced this confirmation id.', { nextStep: PREVIEW_AGAIN }) };
-    if (preview.expiresAt <= at) return { failed: new DomainError('CONFIRMATION_EXPIRED', `This confirmation id expired. It is valid for ${PREVIEW_MINUTES} minutes.`, { nextStep: PREVIEW_AGAIN }) };
+    if (preview.expiresAt <= at) return { failed: new DomainError('CONFIRMATION_EXPIRED', 'This confirmation id has expired.', { nextStep: PREVIEW_AGAIN }) };
 
     const state = await loadCart(db, userId, { lock: true });
     if (state.cart?.id !== preview.cartId || cartHash(state) !== preview.cartHash) {

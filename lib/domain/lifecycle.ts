@@ -17,6 +17,14 @@ export function parseOffsets(value: string | undefined): StageOffsets {
   return [a, b, c, d];
 }
 
+/** A shorter life for confirmation ids, for test servers. Never longer than the default. */
+export function parsePreviewSeconds(value: string | undefined): number | undefined {
+  if (!value?.trim()) return undefined;
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) throw new Error('PREVIEW_SECONDS must be a whole number from 1 to 600.');
+  return seconds;
+}
+
 /** Every stage reached by `now`, in order, with the time it was scheduled for. No stage can be skipped. */
 export function statusAt(placedAt: Date, now: Date, offsets: StageOffsets): { status: Stage; events: { status: Stage; at: Date }[] } {
   const events = STAGES

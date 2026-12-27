@@ -1,13 +1,14 @@
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dishes, restaurants } from '@/lib/db/schema';
 import { distanceTo, findListings, getRestaurant, rankAlternatives, type Alternative, type Listing } from './catalog';
+import { constraintsInForce } from './constraints';
 import type { Ctx } from './context';
 import { invalidInput } from './errors';
 import {
   allergenLabel, checkDish, dietLabel, normaliseAllergens, normaliseDiet, tighten, type Allergen, type Constraints,
 } from './guardrails';
 import { readConstraints } from './language';
-import { getProfile, profileConstraints, type Profile } from './profile';
+import { getProfile, type Profile } from './profile';
 import { describeRestaurant, rupees, words } from './text';
 
 export const SORTS = ['relevance', 'rating', 'price', 'eta'] as const;
@@ -25,6 +26,7 @@ export const LIGHT = { max: 2 } as const;
 const FILLER = new Set(('food dish meal item something anything some the a an and or of with for in from me i im am want need please order get find show give '
   + 'good best nice tasty lunch dinner breakfast brunch snack restaurant place near nearby my to eat kuch khana chahiye mujhe under ke andar that arrive').split(' '));
 const SPICY_WORDS = new Set(['spicy', 'teekha', 'tikha', 'hot', 'masaledar']);
+const NOT_SPICY = /\b(?:less|not|non|no|kam)[ -]+(?:(?:too|so|very|that|extra|overly|super|zyada|bahut)[ -]+)?(?:spicy|spice|teekha|tikha|hot|masaledar)\b|\b(?:(?:zyada|bahut)[ -]+)?(?:spicy|teekha|tikha|masaledar)[ -]+(?:nahi|nahin|mat)\b/gi;
 const LIGHT_WORDS = new Set(['light', 'mild']);
 const CUISINE_ALIASES: Record<string, string> = { sweet: 'dessert', mithai: 'dessert', meetha: 'dessert' };
 
@@ -84,6 +86,11 @@ const within = {
   rating: (m: Match, f: Filters) => f.minRating === undefined || m.restaurant.rating >= f.minRating,
 };
 
+const fitsLimits = (m: Match, f: Filters, skip?: keyof typeof within) => (Object.keys(within) as (keyof typeof within)[]).every((k) => k === skip || within[k](m, f));
+
+const nameOnlyNote = (city: string, f: Filters) =>
+  `No ${f.cuisine ? `${f.cuisine} dish` : 'dish or cuisine'} in ${city} matches "${f.tokens.join(' ')}". These restaurants only have it in their name. Check that the dishes are what the user wants.`;
+
 const describeAlternatives = (list: readonly Alternative[]) =>
   list.map((a) => `${a.name} (${a.dish_id}, ${rupees(a.price)}, ${a.restaurant_name})`).join('; ');
 
@@ -107,13 +114,15 @@ function removedNote(removed: readonly Match[], f: Filters): string | null {
 export async function searchRestaurants(ctx: Ctx, userId: string, input: SearchInput) {
   const profile = await getProfile(ctx.db, userId);
   const said = readConstraints(input.query ?? '');
-  const notes: string[] = [];
+  const current = await constraintsInForce(ctx.db, profile);
+  const notes: string[] = current.note ? [current.note] : [];
 
-  let constraints = tighten(profileConstraints(profile), { diet: input.diet ? normaliseDiet(input.diet) : null, allergens: normaliseAllergens(input.exclude_allergens) });
+  let constraints = tighten(current.constraints, { diet: input.diet ? normaliseDiet(input.diet) : null, allergens: normaliseAllergens(input.exclude_allergens) });
   constraints = tighten(constraints, { diet: said.diet, allergens: said.allergens });
   if (input.veg_only) constraints = tighten(constraints, { diet: 'veg' });
 
-  const rawTokens = words(said.rest);
+  const mildText = said.rest.replace(NOT_SPICY, ' mild ');
+  const rawTokens = words(mildText);
   const saysSpicy = rawTokens.some((t) => SPICY_WORDS.has(t));
   const saysLight = rawTokens.some((t) => LIGHT_WORDS.has(t));
   const tokens = rawTokens.filter((t) => !FILLER.has(t) && !SPICY_WORDS.has(t) && !LIGHT_WORDS.has(t)).map((t) => CUISINE_ALIASES[t] ?? t);
@@ -123,33 +132,39 @@ export async function searchRestaurants(ctx: Ctx, userId: string, input: SearchI
   const here = cuisineRows.filter((r) => r.city === profile.city).map((r) => r.cuisine).sort();
   const asked = matchCuisine(input.cuisine, known);
 
+  if (input.min_spice !== undefined && input.max_spice !== undefined && input.min_spice > input.max_spice) {
+    throw invalidInput('min_spice cannot be higher than max_spice.', 'Swap them, or send only one of the two.');
+  }
+  // A number that was sent wins over a word in the query that says the opposite.
+  const maxSpice = input.max_spice ?? (saysLight && (input.min_spice ?? 0) <= LIGHT.max ? LIGHT.max : undefined);
+  const fromWord = saysSpicy && input.min_spice === undefined && (maxSpice ?? 5) >= SPICY.min;
+
   const filters: Filters = {
     constraints, tokens, phrase: rawTokens.join(' '), cuisine: asked.cuisine, includeClosed: input.include_closed ?? false,
     maxPrice: input.max_price ?? said.maxPrice ?? undefined, minRating: input.min_rating, maxEta: input.max_eta_minutes ?? said.maxEta ?? undefined,
-    minSpice: input.min_spice ?? (saysSpicy ? SPICY.min : undefined), maxSpice: input.max_spice ?? (saysLight ? LIGHT.max : undefined),
+    minSpice: input.min_spice ?? (fromWord ? SPICY.min : undefined), maxSpice,
   };
-  if (filters.minSpice !== undefined && filters.maxSpice !== undefined && filters.minSpice > filters.maxSpice) {
-    throw invalidInput('min_spice cannot be higher than max_spice.');
-  }
 
   const run = async (f: Filters): Promise<{ safe: Match[]; removed: Match[]; kind: ReturnType<typeof strongest>['kind'] }> => {
     if (asked.unknown || (f.cuisine && !here.includes(f.cuisine))) return { safe: [], removed: [], kind: null };
-    // Everything that is a plain column filter runs in SQL. Diet and allergens stay in checkDish, the single source of truth.
+    // Plain column filters run in SQL. Diet and allergens stay in checkDish, the single source of truth. With words to match,
+    // price and spice wait until the kind of match is known. Otherwise they could hide every real dosa and leave only a shop called "Dosa …".
+    const limitsInSql = f.tokens.length === 0;
     const rows = await findListings(ctx.db, and(
       eq(restaurants.city, profile.city),
       f.includeClosed ? undefined : eq(restaurants.isOpen, true),
       f.cuisine ? eq(restaurants.cuisine, f.cuisine) : undefined,
-      f.maxPrice === undefined ? undefined : lte(dishes.price, f.maxPrice),
-      f.minSpice === undefined ? undefined : gte(dishes.spiceLevel, f.minSpice),
-      f.maxSpice === undefined ? undefined : lte(dishes.spiceLevel, f.maxSpice),
+      !limitsInSql || f.maxPrice === undefined ? undefined : lte(dishes.price, f.maxPrice),
+      !limitsInSql || f.minSpice === undefined ? undefined : gte(dishes.spiceLevel, f.minSpice),
+      !limitsInSql || f.maxSpice === undefined ? undefined : lte(dishes.spiceLevel, f.maxSpice),
     ));
     const { rows: matched, kind } = strongest(rows, f);
-    const fitting = matched.map((l) => withEta(l, profile)).filter((m) => within.eta(m, f) && within.rating(m, f));
+    const fitting = matched.map((l) => withEta(l, profile)).filter((m) => fitsLimits(m, f));
     return { safe: fitting.filter((m) => checkDish(m.dish, constraints).allowed), removed: fitting.filter((m) => !checkDish(m.dish, constraints).allowed), kind };
   };
 
   let result = await run(filters);
-  if (result.safe.length === 0 && saysSpicy && input.min_spice === undefined) {
+  if (result.safe.length === 0 && fromWord) {
     const milder = await run({ ...filters, minSpice: SPICY.fallbackMin });
     if (milder.safe.length) {
       result = milder;
@@ -162,9 +177,7 @@ export async function searchRestaurants(ctx: Ctx, userId: string, input: SearchI
   else {
     const note = removedNote(result.removed, filters);
     if (note) notes.push(note);
-    if (result.kind === 'name') {
-      notes.push(`No dish or cuisine in ${profile.city} matches "${tokens.join(' ')}". These restaurants only have it in their name. Check that the dishes are what the user wants.`);
-    }
+    if (result.kind === 'name') notes.push(nameOnlyNote(profile.city, filters));
   }
 
   const groups = Map.groupBy(result.safe, (m) => m.restaurant.id);
@@ -182,7 +195,7 @@ export async function searchRestaurants(ctx: Ctx, userId: string, input: SearchI
         id: r.id, name: r.name, description: describeRestaurant(r), cuisine: r.cuisine, rating: r.rating, price_band: r.priceBand, is_open: r.isOpen, open_hours: r.openHours,
         distance_km: best.distanceKm, travel_minutes: best.travel, matching_dish_count: sorted.length,
         matching_dishes: sorted.slice(0, 5).map((m) => ({
-          id: m.dish.id, name: m.dish.name, price: m.dish.price, spice_level: m.dish.spiceLevel, veg_type: m.dish.vegType, rating: m.dish.rating,
+          id: m.dish.id, name: m.dish.name, price: m.dish.price, spice: m.dish.spiceLevel, spice_level: m.dish.spiceLevel, veg_type: m.dish.vegType, rating: m.dish.rating,
           allergens: m.dish.allergens, eta_minutes: m.eta,
         })),
       },
@@ -224,7 +237,8 @@ async function explainNothing(ctx: Ctx, profile: Profile, f: Filters, input: Sea
     return notes;
   }
   const inCuisine = f.cuisine ? all.filter((m) => m.restaurant.cuisine === f.cuisine) : all;
-  const { rows: matched } = strongest(inCuisine, f);
+  const { rows: matched, kind } = strongest(inCuisine, f);
+  if (kind === 'name') notes.push(nameOnlyNote(city, f));
   if (matched.length === 0) {
     notes.push(`Nothing called "${f.tokens.join(' ')}" exists in ${city}${f.cuisine ? ` under ${f.cuisine}` : ''}. Cuisines in ${city}: ${here.join(', ')}.`);
     const nameTokens = f.tokens.filter((t) => !/^\d+$/.test(t));
@@ -249,7 +263,7 @@ async function explainNothing(ctx: Ctx, profile: Profile, f: Filters, input: Sea
     suggest(open.map((m) => m.restaurant.cuisine));
     return notes;
   }
-  const relaxed = (skip: keyof typeof within) => safe.filter((m) => (Object.keys(within) as (keyof typeof within)[]).every((k) => k === skip || within[k](m, f)));
+  const relaxed = (skip: keyof typeof within) => safe.filter((m) => fitsLimits(m, f, skip));
   const byPrice = relaxed('price');
   if (f.maxPrice !== undefined && byPrice.length) {
     const cheapest = byPrice.reduce((a, b) => (b.dish.price < a.dish.price ? b : a));
@@ -269,14 +283,14 @@ async function explainNothing(ctx: Ctx, profile: Profile, f: Filters, input: Sea
   if (input.min_rating !== undefined && byRating.length) {
     notes.push(`No matching restaurant is rated ${input.min_rating} or higher. The best is ${Math.max(...byRating.map((m) => m.restaurant.rating))}.`);
   }
-  if (notes.length === 0) notes.push(`${safe.length} safe dishes match the words, but none fits all the limits together. Relax the price, time, spice or rating limit.`);
+  if (notes.length === (kind === 'name' ? 1 : 0)) notes.push(`${safe.length} safe dishes match the words, but none fits all the limits together. Relax the price, time, spice or rating limit.`);
   suggest(safe.map((m) => m.restaurant.cuisine));
   return notes;
 }
 
 export async function getMenu(ctx: Ctx, userId: string, input: { restaurant_id: string; query?: string; max_price?: number; safe_only?: boolean }) {
   const [profile, restaurant] = await Promise.all([getProfile(ctx.db, userId), getRestaurant(ctx.db, input.restaurant_id)]);
-  const constraints = profileConstraints(profile);
+  const { constraints, note } = await constraintsInForce(ctx.db, profile);
   const rows = await findListings(ctx.db, and(
     inArray(dishes.restaurantId, [restaurant.id]),
     input.max_price === undefined ? undefined : lte(dishes.price, input.max_price),
@@ -295,7 +309,7 @@ export async function getMenu(ctx: Ctx, userId: string, input: { restaurant_id: 
       };
     })
     .filter((d) => !input.safe_only || d.safe_for_you);
-  const notes: string[] = [];
+  const notes: string[] = note ? [note] : [];
   if (!restaurant.isOpen) notes.push(`${restaurant.name} is closed right now and cannot take orders.`);
   if (!deliverable) notes.push(`${restaurant.name} is in ${restaurant.city}. It cannot deliver to ${profile.city}.`);
   return {
@@ -309,3 +323,12 @@ export async function getMenu(ctx: Ctx, userId: string, input: { restaurant_id: 
   };
 }
 export type MenuResult = Awaited<ReturnType<typeof getMenu>>;
+
+/** Applies further constraints to a menu that was already judged, for rules that are known to the chat but not yet to a cart. */
+export function tightenMenu(menu: MenuResult, constraints: Constraints, safeOnly: boolean): MenuResult {
+  const judged = menu.dishes.map((d) => {
+    const check = checkDish({ vegType: d.veg_type, jainFriendly: d.jain_friendly, allergens: d.allergens }, constraints);
+    return { ...d, safe_for_you: d.safe_for_you && check.allowed, blocked_reasons: [...new Set([...d.blocked_reasons, ...check.reasons.map((r) => r.message)])] };
+  });
+  return { ...menu, dishes: safeOnly ? judged.filter((d) => d.safe_for_you) : judged };
+}

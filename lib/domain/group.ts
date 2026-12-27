@@ -4,7 +4,7 @@ import { carts, groupLinks } from '@/lib/db/schema';
 import { addToCart, cartView, loadCart } from './cart';
 import { asUser, type Ctx } from './context';
 import { DomainError, invalidInput, notFound } from './errors';
-import { checkDish, normaliseAllergens, normaliseDiet, tighten } from './guardrails';
+import { normaliseAllergens, normaliseDiet, tighten } from './guardrails';
 import { getMenu } from './search';
 import { cleanName } from './text';
 
@@ -43,7 +43,7 @@ export async function viewGroup(ctx: Ctx, token: string) {
   if (!state.restaurant) return { host: cleanName(state.profile.name).split(' ')[0]!, restaurant: null, dishes: [], items: [] };
   const menu = await getMenu(ctx, hostId, { restaurant_id: state.restaurant.id });
   const byId = new Map(menu.dishes.map((d) => [d.id, d]));
-  const allowed = menu.dishes.filter((d) => checkDish({ vegType: d.veg_type, jainFriendly: d.jain_friendly, allergens: d.allergens }, state.constraints).allowed);
+  const allowed = menu.dishes.filter((d) => d.safe_for_you); // Judged by the host's profile and cart rules.
   return {
     host: cleanName(state.profile.name).split(' ')[0]!, restaurant: { name: state.restaurant.name, is_open: state.restaurant.isOpen },
     dishes: allowed.map((d) => ({ id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, spice_level: d.spice_level, allergens: d.allergens, jain_friendly: d.jain_friendly })),

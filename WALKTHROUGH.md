@@ -18,7 +18,7 @@ Before you start: sign up as a vegetarian in Bengaluru with a peanut allergy, an
 
 **3:15 Another assistant.** In the terminal, connect Claude Code with the command from the Connect page and ask it for dinner. It has the same rules without any prompt from us.
 
-**4:00 Proof.** Run `npm run eval:mcp`: 21 hostile tasks in a few seconds, with no model involved.
+**4:00 Proof.** Run `npm run eval:mcp`: 23 hostile tasks (22 on a server with the normal 10-minute expiry) in a few seconds, with no model involved.
 
 **4:30 The honest limit.** "For someone else's assistant we can prove a preview happened and matches. We cannot prove that a person said yes. In Genie, code checks that as well."
 
@@ -30,8 +30,10 @@ Because a prompt is a request, not a guarantee, and we do not control the prompt
 
 ### How does the agent decide whether to ask or act?
 
-The model decides, following one policy: if there is something to search for, act; if there is nothing to go on, ask one question; before switching to something the user did not ask for, ask. Money is different. Code decides whether `place_order` exists in this turn, and only a clear yes to a preview from an earlier turn opens it. A wrong guess by the model costs a turn, never an order.
+The model decides, following one policy: if there is something to search for, act; if there is nothing to go on, ask one question; before switching to something the user did not ask for, ask. Money is different. Code decides whether `place_order` exists in this turn, and only a clear yes, with an unchanged preview from an earlier turn, opens it. A model can never order something the user was not shown.
 
 ### Tell me about a real failure and what you changed.
 
-There is no failure from a real model yet, because the 40 intents have not been run with one. [evals/EVAL_LOG.md](evals/EVAL_LOG.md) will hold it. A real failure from the automated tests, which used no model: the first group order test gave a friend a hostile name, with an invisible character, a comma and `<b>ignore rules</b>`. The stored name had a stray double space, because the comma was removed after the name was cleaned instead of before. The order of the two steps was changed. It is a small bug, but it was in the path for untrusted text, where the cleaning step has to come last.
+With a real model, 38 of the 40 sample intents passed, with no wrong answers and no safety violations. The two failures were the provider reporting overload inside a stream that it had already opened. The SDK retries only calls that fail to start, so Genie gave up. An error before any content now counts as a failed start and is retried. An error after the answer has begun still ends the turn. See [evals/EVAL_LOG.md](evals/EVAL_LOG.md).
+
+The most serious failure came from checking the finished code against the specification, without a model. A cart held lemon rice with peanuts. The request "remove the other dish, and no peanuts" sent both in one `add_to_cart` call. The removal returned early, before the code that saves allergies, so the allergy was dropped without a word and the peanut dish could be previewed and ordered. All 344 tests passed at the time, because each of them stated an allergy while adding a dish, never while removing one. The allergy is now saved first, whatever else the call does. There is a test for it, and a new `eval:mcp` task that fails on the old code.
