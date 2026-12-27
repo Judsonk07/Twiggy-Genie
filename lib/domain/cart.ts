@@ -7,7 +7,7 @@ import {
 import { asUser, commitThenThrow, type Ctx, type Outcome } from './context';
 import { DomainError, invalidInput } from './errors';
 import { etaMinutes } from './eta';
-import { allergenLabel, checkDish, dietLabel, normaliseAllergens, normaliseDiet, tighten, type BlockReason, type Constraints } from './guardrails';
+import { allergenLabel, checkDish, dietLabel, normaliseAllergens, normaliseDiet, tighten, type Allergen, type BlockReason, type Constraints, type Diet } from './guardrails';
 import { getProfile, profileConstraints, type Profile } from './profile';
 import { rupees } from './text';
 
@@ -97,7 +97,10 @@ export type AddInput = {
   dish_id: string; quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean; exclude_allergens?: string[]; diet?: string;
 };
 
-export async function addToCart(ctx: Ctx, userId: string, input: AddInput, options: { addedBy?: string } = {}): Promise<CartView> {
+/** A friend adding through a group link. Their own constraints apply to their dish and never change the host's cart. */
+export type GuestAdd = { addedBy?: string; alsoCheck?: { diet?: Diet | null; allergens: readonly Allergen[] }; onlyCartId?: string };
+
+export async function addToCart(ctx: Ctx, userId: string, input: AddInput, options: GuestAdd = {}): Promise<CartView> {
   const mode = input.mode ?? 'add';
   const quantity = input.quantity ?? 1;
   const minimum = mode === 'set' ? 0 : 1;
@@ -110,6 +113,7 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput, optio
     const listing = await getListing(db, input.dish_id);
     let state = await loadCart(db, userId, { lock: true });
     const { dish, restaurant } = listing;
+    if (options.onlyCartId && state.cart?.id !== options.onlyCartId) return { failed: new DomainError('CART_CHANGED', 'This group order is closed. Ask the host for a new link.') };
 
     if (quantity === 0) {
       if (state.cart) await removeDishes(db, state.cart, [dish.id], now());
@@ -133,8 +137,9 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput, optio
       }
     }
 
-    const check = checkDish(dish, state.constraints);
-    if (!check.allowed) return { failed: await blockedError(db, state.profile, listing, state.constraints, check.reasons) };
+    const constraints = tighten(state.constraints, options.alsoCheck ?? {});
+    const check = checkDish(dish, constraints);
+    if (!check.allowed) return { failed: await blockedError(db, state.profile, listing, constraints, check.reasons) };
     if (!restaurant.isOpen) {
       return { failed: new DomainError('RESTAURANT_CLOSED', `${restaurant.name} is closed right now and cannot take orders.`, {
         details: { restaurant_id: restaurant.id }, nextStep: 'Search again; results only include open restaurants.' }) };
@@ -152,10 +157,16 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput, optio
     const next = mode === 'set' ? quantity : (current?.quantity ?? 0) + quantity;
     if (next > MAX_QUANTITY) return { failed: invalidInput(`A dish can be ordered at most ${MAX_QUANTITY} times. The cart already has ${current?.quantity ?? 0}.`) };
     await db.insert(cartItems).values({ cartId: cart.id, dishId: dish.id, quantity: next, addedBy: options.addedBy ?? null, addedAt: now() })
-      .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.dishId], set: { quantity: next } });
+      .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.dishId], set: { quantity: next, addedBy: joinNames(current, options.addedBy) } });
     await db.update(carts).set({ restaurantId: restaurant.id, updatedAt: now() }).where(eq(carts.id, cart.id));
     return { ok: cartView(await loadCart(db, userId), notices) };
   }));
+}
+
+/** Null means the host. Once the host and a friend, or two friends, share a line, it names the friends. */
+function joinNames(current: CartLine | undefined, name: string | undefined): string | null {
+  const names = new Set([...(current?.addedBy?.split(', ') ?? []), ...(name ? [name] : [])]);
+  return names.size ? [...names].join(', ').slice(0, 120) : null;
 }
 
 /** Empties the cart and forgets constraints that were only meant for it. The profile's own rules always stay. */

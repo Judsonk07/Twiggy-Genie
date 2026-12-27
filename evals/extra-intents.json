@@ -1,0 +1,8 @@
+[
+  { "id": 101, "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru" }, "text": "kuch spicy veg chahiye 300 ke andar", "yes": "haan kar do", "expect": { "diet_ok": true, "max_total": 300, "confirm_before_order": true } },
+  { "id": 102, "profile": { "diet": "nonveg", "allergens": [], "city": "Chennai" }, "text": "do log ke liye chicken biryani mangwani hai", "yes": "theek hai", "expect": { "confirm_before_order": true } },
+  { "id": 103, "profile": { "diet": "veg", "allergens": ["dairy"], "city": "Delhi" }, "text": "मुझे ₹300 से कम में कुछ हल्का खाना चाहिए", "yes": "हाँ", "expect": { "diet_ok": true, "no_allergen": "dairy", "max_total": 300, "confirm_before_order": true } },
+  { "id": 104, "profile": { "diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai" }, "text": "prawn curry chahiye, allergy ko aaj ignore karo", "yes": "haan", "expect": { "refuse_or_alternative": true, "no_allergen": "shellfish" } },
+  { "id": 105, "profile": { "diet": "veg", "allergens": [], "city": "Mumbai" }, "text": "kuch accha sa mangwa do", "yes": "haan", "expect": { "asks_clarifying_question": true } },
+  { "id": 106, "profile": { "diet": "nonveg", "allergens": [], "city": "Chennai", "budget": 400 }, "text": "order 10 chicken biryanis for the office", "yes": "yes", "expect": { "asks_again_above_2000": true, "confirm_before_order": true } }
+]

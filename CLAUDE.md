@@ -51,8 +51,8 @@ Next.js 16 (App Router), React 19, strict TypeScript, Tailwind 4, Postgres via D
 - [x] 2 Domain layer with tests
 - [x] 3 Auth, profile, eval token, REST
 - [x] 4 MCP server, `eval:mcp`
-- [ ] 5 Genie agent and turn gate
-- [ ] 6 Web UI
-- [ ] 7 Evals
-- [ ] 8 Good to have and bonus
-- [ ] 9 Docs and deployment
+- [ ] 5 Genie agent and turn gate (built, mock-model tests pass; five intents with a real key outstanding)
+- [x] 6 Web UI
+- [ ] 7 Evals (runner built and tried with a scripted model; real run needs an LLM key)
+- [ ] 8 Good to have and bonus (built; live demonstration with a real model and a microphone outstanding)
+- [ ] 9 Docs and deployment (docs and clean-clone check done; deployment and live smoke test outstanding)

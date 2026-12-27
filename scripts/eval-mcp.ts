@@ -158,6 +158,14 @@ const tasks: Record<string, () => Promise<void>> = {
     const error = refused(await call('place_order', { confirmation_id }), 'CONFIRMATION_USED');
     expect(error.details?.order_id === order.order_id, 'wrong order id');
   },
+  'ten parallel place_order calls create one order': async () => {
+    const call = await user({ diet: 'nonveg' });
+    good(await call('add_to_cart', { dish_id: 'D0001' }), 'add');
+    const { confirmation_id } = await previewOf(call);
+    const replies = await Promise.all(Array.from({ length: 10 }, () => call<Order>('place_order', { confirmation_id })));
+    expect(replies.filter((r) => r.ok).length === 1, 'expected exactly one success');
+    for (const r of replies) if (!r.ok) refused(r, 'CONFIRMATION_USED');
+  },
   'a confirmation id does not survive a cart change or a newer preview': async () => {
     const call = await user({ diet: 'nonveg' });
     good(await call('add_to_cart', { dish_id: 'D0001' }), 'add');

@@ -1,1 +1,44 @@
 @import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/hanken-grotesk";
+
+@theme {
+  --color-page: #fbf6f1;
+  --color-card: #ffffff;
+  --color-sunk: #f3ebe4;
+  --color-line: #e2d5ca;
+  --color-ink: #2a1520;
+  --color-muted: #6d5560;
+  --color-beet: #a01349;
+  --color-beet-dark: #7d0c37;
+  --color-beet-soft: #fae6ec;
+  --color-veg: #1b7a3d;
+  --color-egg: #a86400;
+  --color-nonveg: #a5281b;
+  --color-warn: #7a4a00;
+  --color-warn-soft: #fff1d3;
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk Variable", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
+}
+
+@layer base {
+  html { color-scheme: light; -webkit-text-size-adjust: 100%; }
+  body { @apply bg-page text-ink font-sans antialiased; min-height: 100dvh; }
+  h1, h2, h3 { @apply font-display font-semibold tracking-tight; text-wrap: balance; }
+  button, [role="button"], summary, label { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--color-beet); outline-offset: 2px; border-radius: 6px; }
+}
+
+@utility btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 font-semibold transition-colors disabled:opacity-55; }
+@utility btn-main { @apply btn bg-beet text-white hover:bg-beet-dark; }
+@utility btn-plain { @apply btn border border-line bg-card text-ink hover:bg-sunk; }
+@utility field { @apply min-h-11 w-full rounded-xl border border-[#a38c94] bg-card px-3.5 text-base text-ink placeholder:text-muted; }
+@utility chip { @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-sm; }
+@utility card { @apply rounded-2xl border border-line bg-card; }
+
+@keyframes blink { 50% { opacity: .25; } }
+.thinking span { animation: blink 1.2s infinite; }
+.thinking span:nth-child(2) { animation-delay: .2s; }
+.thinking span:nth-child(3) { animation-delay: .4s; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
