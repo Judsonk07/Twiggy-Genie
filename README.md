@@ -164,7 +164,7 @@ Full run: [evals/results/2026-12-27T13-03-29-982Z.md](evals/results/2026-12-27T1
 | `npm run test:browser` | Full flow in Chrome on desktop and phone width. Needs a build and Chrome |
 | `npm run eval:mcp` | Scripted safety tasks. Needs a running server |
 | `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--rpm 15` (stays under a provider's limit on calls per minute), `--extra`, `--no-save` |
-| `npm run smoke -- <address>` | Quick check of a deployment |
+| `npm run smoke -- <address>` | Quick check of a deployment, including the chat and `APP_URL`. Creates a few test users and orders |
 | `npm run db:setup` | Creates and fills the database. Safe to repeat |
 
 The scripts use `http://localhost:3000` unless `EVAL_BASE_URL` is set.
