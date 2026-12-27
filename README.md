@@ -17,6 +17,29 @@ Prices are what you see. There are no delivery fees, taxes or other extra fees. 
 
 The screenshots come from the automated browser test. The app, tools and orders in them are real; Genie's wording comes from a scripted stand-in for the language model.
 
+## Test logins
+
+| Where | How |
+|---|---|
+| Website | Sign up with any email address and a password of at least 8 characters. No verification is needed, so a made-up address works |
+| MCP and REST | `POST /api/eval/token` creates a fresh user and returns a token. See [Get a test token](#get-a-test-token) |
+
+## Feature status
+
+| | Requirement | Status |
+|---|---|---|
+| M1 | Sign-up, login and profile, with carts and orders kept per user | Done |
+| M2 | Search filters, menus, carts, order lifecycle with a simulator, closed restaurants | Done |
+| M3 | MCP server with typed schemas, per-user tokens and confirmation ids | Done. Ordered from Claude Desktop and Cursor |
+| M4 | Genie: multi-turn ordering, one clarifying question, preview and "yes" | Done |
+| M5 | Guardrails in code: allergens, diet, ₹2,000 rule, injected text | Done |
+| M6 | Evaluation script with results | Done. All 40 intents, 38 passed |
+| G1 | Streaming replies with a tool trace | Done |
+| G2 | "Your usual" from past orders | Done |
+| G3 | Live order tracking in the chat | Done, over server-sent events |
+| Bonus | Voice in and out, Hinglish and Hindi, group orders, suggestions by time of day | Done |
+| Bonus | Suggestions by weather | Not built. The brief asks for time of day or weather |
+
 ## Run it locally
 
 You need Node.js 22 or newer. No database is needed: without `DATABASE_URL` the app uses PGlite (Postgres inside Node) in `.data/pg`, and creates and fills it on first use.
@@ -228,6 +251,20 @@ For Vercel with Neon or Supabase:
 6. Check it: `npm run smoke -- https://<your-project>.vercel.app`
 
 The chat, MCP and tracking routes ask for at most 60 seconds, which is inside the limits of Vercel's free plan.
+
+## AI usage log
+
+This project was built with an AI coding assistant, Claude Code. Commits it wrote carry a `Co-Authored-By: Claude` line.
+
+| Work | AI (Claude Code) | Owner |
+|---|---|---|
+| Requirements | Checked the result against the brief and closed the gaps it found | Supplied the brief and a detailed specification with the safety rules R1 to R8 |
+| Code, tests and documentation | Wrote them, phase by phase | Reviewed progress and approved the merges to `main` after the first deployment |
+| Finding defects | Ran the tests and evaluations, and reviewed its own changes with separate AI reviewers. See [evals/EVAL_LOG.md](evals/EVAL_LOG.md) | Reported results from real use |
+| Deployment | Gave the steps, set up the database tables and ran the live smoke tests | Created the hosting, database and model accounts, set the keys and deployed |
+| Checks by hand | Confirmed the resulting orders in the database | Ordered from Claude Desktop and Cursor, and tried voice input with a microphone |
+
+Inside the app, Genie uses `gemini-3.5-flash-lite` from Google. No language model decides whether an order is safe or allowed; code does.
 
 ## Known limitations
 
