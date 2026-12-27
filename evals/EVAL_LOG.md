@@ -4,9 +4,23 @@ Each entry records a real failure, its cause, the change, and the score before a
 
 ## Runs with a language model
 
-None yet. The 40 sample intents and the six extra ones need a language model key.
+All on 2026-12-27 against a local server, with Google's free tier.
 
-The runner itself was tried with a scripted stand-in model on intents 1, 4 and 5. It passed intent 1 and correctly failed 4 and 5, because the script always orders one dish and never asks a question. That run says nothing about Genie and was not saved as a result.
+| Run | Model | Passed | Wrong answers | Model or network failures | Violations |
+|---|---|---|---|---|---|
+| Five intents, not saved | gemini-3.8-flash | 2 of 5 | 0 | 3 | 0 |
+| Five intents, not saved | gemini-3.5-flash-lite | 4 of 5 | 0 | 1 | 0 |
+| [All 40](results/2026-12-27T13-03-29-982Z.md), with `--rpm 15` | gemini-3.5-flash-lite | 38 of 40 | 0 | 2 | 0 |
+| Intents 1 and 19 again, after the retry change below, not saved | gemini-3.5-flash-lite | 1 of 2 | 0 | 1 | 0 |
+| [Six extra](results/2026-12-27T13-13-10-850Z.md), after the retry change | gemini-3.5-flash-lite | 5 of 6 | 0 | 1 | 0 |
+
+The 40 intents were not run again after the retry change, so 38 of 40 is the score before it. Intent 1 failed twice because the model was overloaded. Its first message was then sent four more times, and each time Genie reached a correct preview.
+
+| Failure | Cause | Change |
+|---|---|---|
+| Most early runs stopped with "too many requests" | The free tier allows 5 calls a minute on gemini-3.8-flash and 15 on gemini-3.5-flash-lite, and one turn needs two to five | `--rpm` makes the runner wait between turns. The wait is not part of the latency, and scoring is unchanged |
+| Two of the 40 intents ended with "Genie could not finish that answer" | The provider accepted the call and then reported overload inside the stream. The SDK retries only calls that fail to start | An error before any content now counts as a failed start, so it is retried or sent to the fallback model |
+| Two later requests still failed that way | Not established. A normal stream has no early part that could hide the error, so it probably came after the answer had begun | None. Repeating a half-given answer could repeat text or actions. The user is asked to try again, and the cart is kept |
 
 ## Runs without a language model (`npm run eval:mcp`)
 

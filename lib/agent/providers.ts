@@ -1,7 +1,7 @@
 import { createGoogle } from '@ai-sdk/google';
 import { createGroq } from '@ai-sdk/groq';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import type { LanguageModelV4 } from '@ai-sdk/provider';
+import { APICallError, type LanguageModelV4, type LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { DomainError } from '@/lib/domain/errors';
 
 const PROVIDERS: Record<string, { key: string; model: (apiKey: string, id: string) => LanguageModelV4 }> = {
@@ -19,7 +19,52 @@ function fromEnv(prefix: 'LLM' | 'LLM_FALLBACK'): Chosen | null {
   const provider = Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name] : undefined;
   if (!provider) throw new Error(`${prefix}_PROVIDER must be one of: ${Object.keys(PROVIDERS).join(', ')}.`);
   const apiKey = process.env[provider.key]?.trim();
-  return apiKey ? { model: provider.model(apiKey, id), label: `${name}/${id}` } : null;
+  return apiKey ? { model: failBeforeContent(provider.model(apiKey, id)), label: `${name}/${id}` } : null;
+}
+
+const numberIn = (error: unknown, key: string): number | undefined => {
+  const value = typeof error === 'object' && error !== null ? (error as Record<string, unknown>)[key] : undefined;
+  return typeof value === 'number' ? value : undefined;
+};
+
+/**
+ * Some providers accept a call and then report "overloaded" as the first thing in the stream. The SDK retries only calls that
+ * fail to start, so an error before any content is turned into that. Once content was sent, nothing is retried.
+ */
+export function failBeforeContent(model: LanguageModelV4): LanguageModelV4 {
+  return {
+    specificationVersion: 'v4', provider: model.provider, modelId: model.modelId, supportedUrls: model.supportedUrls,
+    doGenerate: (options) => model.doGenerate(options),
+    doStream: async (options) => {
+      const result = await model.doStream(options);
+      const reader = result.stream.getReader();
+      const held: LanguageModelV4StreamPart[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.type === 'error') {
+          await reader.cancel();
+          const statusCode = numberIn(value.error, 'statusCode') ?? numberIn(value.error, 'code');
+          const message = typeof value.error === 'object' && value.error !== null && 'message' in value.error ? String(value.error.message) : 'The model reported an error before answering.';
+          // The request is left out on purpose: it holds the user's messages.
+          throw new APICallError({ message, statusCode, cause: value.error, url: model.provider, requestBodyValues: {} });
+        }
+        held.push(value);
+        if (value.type !== 'stream-start' && value.type !== 'response-metadata' && value.type !== 'raw') break;
+      }
+      const stream = new ReadableStream<LanguageModelV4StreamPart>({
+        async pull(controller) {
+          const next = held.shift();
+          if (next) return controller.enqueue(next);
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        },
+        cancel: (reason) => reader.cancel(reason),
+      });
+      return { ...result, stream };
+    },
+  };
 }
 
 /** Tries the second model whenever a call to the first one cannot be started, for example because of a rate limit. */

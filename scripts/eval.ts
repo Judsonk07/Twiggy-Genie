@@ -6,7 +6,7 @@ import type { ChatMessage } from '@/lib/agent/store';
 import { connect, evalToken } from './lib/client';
 import { offersAlternative, previewsOf, score, violations, type Intent, type Order, type ToolCall, type Trace, type Turn } from './lib/score';
 
-const { values: opt } = parseArgs({ options: { ids: { type: 'string' }, limit: { type: 'string' }, concurrency: { type: 'string', default: '1' }, extra: { type: 'boolean', default: false }, 'no-save': { type: 'boolean', default: false } } });
+const { values: opt } = parseArgs({ options: { ids: { type: 'string' }, limit: { type: 'string' }, concurrency: { type: 'string', default: '1' }, rpm: { type: 'string' }, extra: { type: 'boolean', default: false }, 'no-save': { type: 'boolean', default: false } } });
 const BASE = (process.env.EVAL_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const MAX_TURNS = 5;
 
@@ -19,6 +19,22 @@ const net = async <T>(what: string, work: Promise<T>): Promise<T> => {
     throw new AgentFailure(`${what}: ${error instanceof Error ? error.message : String(error)}`);
   }
 };
+/** With --rpm, waits between turns so that a provider's limit on calls per minute is not what gets measured. The wait is not part of the latency. */
+const RPM = opt.rpm === undefined ? null : Number(opt.rpm);
+const CALLS_PER_TURN = 6; // Room kept free for the next turn. Most turns need two to five calls.
+if (RPM !== null && !(RPM >= CALLS_PER_TURN)) throw new Error(`--rpm must be a number of at least ${CALLS_PER_TURN}.`);
+if (RPM !== null && opt.concurrency !== '1') throw new Error('--rpm works with one intent at a time.');
+let modelCalls: number[] = [];
+async function pace() {
+  if (RPM === null) return;
+  for (;;) {
+    modelCalls = modelCalls.filter((at) => Date.now() - at < 61_000);
+    if (modelCalls.length + CALLS_PER_TURN <= RPM) return;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+const countCalls = (n: number) => { modelCalls.push(...Array.from({ length: n }, () => Date.now())); };
+
 type Usage = { model: string; input: number; output: number; cost: number | null };
 
 async function say(token: string, conversation: string | null, message: string) {
@@ -72,7 +88,9 @@ async function runIntent(intent: Intent) {
       // Recorded before it runs, so that a turn that breaks halfway is still checked.
       const turn: Turn = { user: message, reply: '', tools: [], ms: 0, orderBefore, orderAfter: orderBefore };
       turns.push(turn);
-      const r = await say(token, conversation, message);
+      await pace();
+      const r: Awaited<ReturnType<typeof say>> = await say(token, conversation, message).catch((error: unknown) => { countCalls(RPM ?? 0); throw error; }); // After a failure, wait a full minute.
+      countCalls(r.tools.length + 1);
       conversation = r.id;
       usage.push(r.usage);
       Object.assign(turn, { reply: r.reply, tools: r.tools, ms: Math.round(r.ms) });

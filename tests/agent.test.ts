@@ -5,7 +5,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { simulateReadableStream } from 'ai';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withFallback } from '@/lib/agent/providers';
+import { failBeforeContent, withFallback } from '@/lib/agent/providers';
 import { runTurn, withReadableInputs } from '@/lib/agent/run';
 import { internalToken } from '@/lib/auth/tokens';
 import { loadMessages } from '@/lib/agent/store';
@@ -266,6 +266,38 @@ describe('Genie with a scripted model', () => {
   it('replays a broken tool call in a readable form', () => {
     const broken = { id: 'm', role: 'assistant' as const, parts: [{ type: 'dynamic-tool' as const, toolName: 'add_to_cart', toolCallId: 'c', state: 'output-error' as const, input: "{'dish_id'", errorText: 'x' }] };
     expect(withReadableInputs([broken])[0]!.parts[0]).toMatchObject({ toolCallId: 'c', input: {} });
+  });
+
+  const overloaded = { type: 'error' as const, error: { code: 503, message: 'high demand' } };
+
+  it('retries a model that reports overload before any content', async () => {
+    const { model } = scripted([{ say: 'second attempt' }]);
+    let calls = 0;
+    const flaky = new MockLanguageModelV4({
+      doStream: async (options: StreamOptions) => (++calls === 1 ? { stream: simulateReadableStream({ chunks: [{ type: 'stream-start' as const, warnings: [] }, overloaded] }) } : model.doStream(options)),
+    });
+    const res = await runTurn({ ctx, userId: await makeUser(ctx), text: 'hi', mcpUrl, model: failBeforeContent(flaky), modelLabel: 'mock', signal: new AbortController().signal });
+    expect(await res.text()).toContain('second attempt');
+    expect(calls).toBe(2);
+  });
+
+  it('switches to the fallback model on overload before any content', async () => {
+    const busy = new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: [overloaded] }) }) });
+    const { model } = scripted([{ say: 'from the fallback' }]);
+    const res = await runTurn({ ctx, userId: await makeUser(ctx), text: 'hi', mcpUrl, model: withFallback(failBeforeContent(busy), model), modelLabel: 'mock', signal: new AbortController().signal });
+    expect(await res.text()).toContain('from the fallback');
+  });
+
+  it('does not retry an error that comes after content', async () => {
+    let calls = 0;
+    const cut = new MockLanguageModelV4({
+      doStream: async () => { calls++; return { stream: simulateReadableStream({ chunks: [{ type: 'text-start' as const, id: 't' }, { type: 'text-delta' as const, id: 't', delta: 'half an ans' }, overloaded] }) }; },
+    });
+    const res = await runTurn({ ctx, userId: await makeUser(ctx), text: 'hi', mcpUrl, model: failBeforeContent(cut), modelLabel: 'mock', signal: new AbortController().signal });
+    const body = await res.text();
+    expect(body).toContain('half an ans');
+    expect(body).toContain('"type":"error"');
+    expect(calls).toBe(1);
   });
 
   it('uses the fallback model when the first one cannot start', async () => {

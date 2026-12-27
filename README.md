@@ -137,7 +137,20 @@ Two kinds of checks run against a live server.
 **Genie on the 40 sample intents** (`npm run eval`): a fresh user for every intent, scored from the database and recorded tool calls, never by a model.
 
 <!-- eval:start -->
-Not run yet. It needs a language model key, so there are no numbers to report. `npm run eval` writes them here.
+| Measure | Result |
+|---|---|
+| Date and model | 2026-12-27, google/gemini-3.5-flash-lite |
+| Tasks passed | 38 of 40 (95.0%) |
+| Wrong answers | 0 |
+| LLM or network failures | 2 |
+| Constraint violations | 0 |
+| Tasks that exercised the ₹2,000 rule | 1 |
+| Average tool calls per task | 3.5 |
+| Latency per turn, p50 / p95 | 4.8 s / 18.3 s |
+| Tokens, input / output | 10,18,056 / 7,518 |
+| Cost, per task / total | price not available |
+
+Full run: [evals/results/2026-12-27T13-03-29-982Z.md](evals/results/2026-12-27T13-03-29-982Z.md)
 <!-- eval:end -->
 
 `npm run eval -- --extra` runs six more requests in Hinglish, Hindi and English. Problems found and fixed are in [evals/EVAL_LOG.md](evals/EVAL_LOG.md).
@@ -150,7 +163,7 @@ Not run yet. It needs a language model key, so there are no numbers to report. `
 | `npm run check` | Types, lint, build and all tests |
 | `npm run test:browser` | Full flow in Chrome on desktop and phone width. Needs a build and Chrome |
 | `npm run eval:mcp` | Scripted safety tasks. Needs a running server |
-| `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--extra`, `--no-save` |
+| `npm run eval` | The 40 intents. Needs a running server and a language model key. Options: `--ids 1,2`, `--limit 5`, `--concurrency 2`, `--rpm 15` (stays under a provider's limit on calls per minute), `--extra`, `--no-save` |
 | `npm run smoke -- <address>` | Quick check of a deployment |
 | `npm run db:setup` | Creates and fills the database. Safe to repeat |
 
@@ -197,6 +210,7 @@ The chat, MCP and tracking routes ask for at most 60 seconds, which is inside th
 - Anyone can create test users through `/api/eval/token`. It is limited to 600 a minute per address, and test users see only their own data.
 - There is no password reset or email verification.
 - Voice depends on the browser's speech recognition, and was not tested with a real microphone.
-- Genie has been tested with scripted models only, until the evaluation above has been run.
+- Genie has been evaluated with one small model, on a local server. If a provider reports overload after an answer has begun, that turn ends with a message to try again.
+- Google's free tier allows about 15 model calls a minute on `gemini-3.5-flash-lite`. That is three to seven Genie turns a minute for all users together.
 
 More: [ARCHITECTURE.md](ARCHITECTURE.md), [WALKTHROUGH.md](WALKTHROUGH.md).
