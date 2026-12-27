@@ -16,6 +16,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Keeps `next dev` from writing AGENTS.md into the project.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   // MCP clients may be configured with /mcp/; serve it directly instead of redirecting.
   skipTrailingSlashRedirect: true,
   async headers() {
