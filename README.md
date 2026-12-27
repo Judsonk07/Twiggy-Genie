@@ -211,7 +211,7 @@ The chat, MCP and tracking routes ask for at most 60 seconds, which is inside th
 - The city sets the delivery location. There is no address lookup.
 - Anyone can create test users through `/api/eval/token`. It is limited to 600 a minute per address, and test users see only their own data.
 - There is no password reset or email verification.
-- Voice depends on the browser's speech recognition, and was not tested with a real microphone.
+- Voice depends on the browser's speech recognition. Voice input was tried by hand with a real microphone and worked. The automated tests do not cover real audio.
 - Genie has been evaluated with one small model, on a local server. If a provider reports overload after an answer has begun, that turn ends with a message to try again.
 - Google's free tier allows about 15 model calls a minute on `gemini-3.5-flash-lite`. That is three to seven Genie turns a minute for all users together.
 
