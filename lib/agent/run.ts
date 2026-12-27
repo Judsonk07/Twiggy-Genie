@@ -51,6 +51,12 @@ export function describeFailure(error: unknown): string {
   return 'Genie could not finish that answer. Your cart is safe. Please try again.';
 }
 
+/** Provider errors carry the whole request, with the user's address and messages. None of that belongs in a log. */
+function logLine(error: unknown): string {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  return cause instanceof Error ? `${cause.name}${APICallError.isInstance(cause) ? ` ${cause.statusCode}` : ''}: ${cause.message.slice(0, 300)}` : 'unknown error';
+}
+
 export type TurnInput = {
   ctx: Ctx; userId: string; conversationId?: string; text: string; mcpUrl: string; model: LanguageModel; modelLabel: string; signal: AbortSignal;
 };
@@ -100,7 +106,7 @@ export async function runTurn({ ctx, userId, conversationId, text, mcpUrl, model
       temperature: 0.2, maxRetries: 3, toolCallConcurrency: 1, stopWhen: isStepCount(MAX_STEPS), abortSignal: signal,
       // The last step may only talk, so a turn never ends in silence.
       prepareStep: ({ stepNumber }) => (stepNumber === MAX_STEPS - 1 ? { activeTools: [] } : undefined),
-      onError: ({ error }) => { console.error('Genie turn failed', error); },
+      onError: ({ error }) => { console.error('Genie turn failed:', logLine(error)); },
     });
 
     let cost: number | undefined;

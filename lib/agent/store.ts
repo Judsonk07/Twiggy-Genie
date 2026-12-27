@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { UIMessage } from 'ai';
 import { conversations, messages } from '@/lib/db/schema';
 import type { Ctx } from '@/lib/domain/context';
@@ -54,7 +54,7 @@ export async function loadMessages(ctx: Ctx, userId: string, conversationId: str
 
 export async function listConversations(ctx: Ctx, userId: string) {
   const rows = await ctx.db.select({ id: conversations.id, title: conversations.title, updatedAt: conversations.updatedAt }).from(conversations)
-    .where(eq(conversations.userId, userId)).orderBy(desc(conversations.updatedAt)).limit(30);
+    .where(and(eq(conversations.userId, userId), exists(ctx.db.select({ id: messages.id }).from(messages).where(eq(messages.conversationId, conversations.id))))).orderBy(desc(conversations.updatedAt)).limit(30);
   return rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updatedAt.toISOString() }));
 }
 export type ConversationSummary = Awaited<ReturnType<typeof listConversations>>[number];

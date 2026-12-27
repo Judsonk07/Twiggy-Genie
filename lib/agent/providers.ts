@@ -5,7 +5,7 @@ import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { DomainError } from '@/lib/domain/errors';
 
 const PROVIDERS: Record<string, { key: string; model: (apiKey: string, id: string) => LanguageModelV4 }> = {
-  openrouter: { key: 'OPENROUTER_API_KEY', model: (apiKey, id) => createOpenRouter({ apiKey }).chat(id, { usage: { include: true } }) },
+  openrouter: { key: 'OPENROUTER_API_KEY', model: (apiKey, id) => createOpenRouter({ apiKey, ...(process.env.OPENROUTER_BASE_URL && { baseURL: process.env.OPENROUTER_BASE_URL }) }).chat(id, { usage: { include: true } }) },
   google: { key: 'GOOGLE_GENERATIVE_AI_API_KEY', model: (apiKey, id) => createGoogle({ apiKey })(id) },
   groq: { key: 'GROQ_API_KEY', model: (apiKey, id) => createGroq({ apiKey })(id) },
 };
