@@ -1,8 +1,8 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '@/lib/db/client';
-import { cartItems, carts } from '@/lib/db/schema';
+import { cartItems, carts, dishes, restaurants } from '@/lib/db/schema';
 import {
-  dishesByIds, distanceTo, findListings, getListing, getRestaurant, likenessOf, openInCity, rankAlternatives, type Dish, type Listing, type Restaurant,
+  dishesByIds, distanceTo, findListings, getListing, getRestaurant, likenessOf, openInCity, rankAlternatives, type Alternative, type Dish, type Listing, type Restaurant,
 } from './catalog';
 import { asUser, commitThenThrow, type Ctx, type Outcome } from './context';
 import { DomainError, invalidInput } from './errors';
@@ -76,8 +76,13 @@ export const viewCart = async (ctx: Ctx, userId: string): Promise<CartView> => c
 
 /** The error for a dish that breaks R1 or R2, with safe alternatives, the same restaurant first. */
 export async function blockedError(db: Db, profile: Profile, listing: Listing, constraints: Constraints, reasons: readonly BlockReason[]): Promise<DomainError> {
-  const pool = await findListings(db, openInCity(profile.city));
-  const alternatives = rankAlternatives(pool, likenessOf(listing), constraints);
+  const like = likenessOf(listing);
+  // Widen the pool only as far as needed: this restaurant, then this cuisine, then the whole city.
+  let alternatives: Alternative[] = [];
+  for (const scope of [eq(dishes.restaurantId, listing.restaurant.id), eq(restaurants.cuisine, listing.restaurant.cuisine), undefined]) {
+    alternatives = rankAlternatives(await findListings(db, and(openInCity(profile.city), scope)), like, constraints);
+    if (alternatives.length === 3) break;
+  }
   const allergens = reasons.flatMap((r) => (r.code === 'ALLERGEN_BLOCKED' ? [r.allergen] : []));
   const why = allergens.length
     ? `contains ${allergens.map(allergenLabel).join(' and ')}, which this user must avoid`

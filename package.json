@@ -47,7 +47,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "check": "npm run typecheck && run-p --print-label lint test build",
+    "check": "npm run typecheck && run-p --print-label lint build && npm test",
     "db:generate": "drizzle-kit generate",
     "db:setup": "tsx scripts/db-setup.ts",
     "eval": "tsx scripts/eval.ts",

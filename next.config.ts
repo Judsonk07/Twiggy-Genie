@@ -14,6 +14,8 @@ const config: NextConfig = {
   // Lets a test build live beside a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   poweredByHeader: false,
+  // MCP clients may be configured with /mcp/; serve it directly instead of redirecting.
+  skipTrailingSlashRedirect: true,
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

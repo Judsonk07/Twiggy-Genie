@@ -48,9 +48,9 @@ Next.js 16 (App Router), React 19, strict TypeScript, Tailwind 4, Postgres via D
 ## Phases
 
 - [x] 1 Scaffold, CI, dataset, schema, migrations, seed
-- [ ] 2 Domain layer with tests
-- [ ] 3 Auth, profile, eval token, REST
-- [ ] 4 MCP server, `eval:mcp`
+- [x] 2 Domain layer with tests
+- [x] 3 Auth, profile, eval token, REST
+- [x] 4 MCP server, `eval:mcp`
 - [ ] 5 Genie agent and turn gate
 - [ ] 6 Web UI
 - [ ] 7 Evals
