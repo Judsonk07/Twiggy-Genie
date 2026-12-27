@@ -40,7 +40,7 @@ Every change for a user runs in a transaction that locks that user's row. Ten pa
 
 **A message to Genie.** Load the chat → read constraints from the message in code → compute the turn gate → call the model with the tools it may use this turn → each call goes through the gate wrapper and then `/mcp` → stream text and tool calls to the browser → save messages and gate state.
 
-## Decisions
+## Decisions and trade-offs
 
 ### Why the confirmation id lives in code
 
