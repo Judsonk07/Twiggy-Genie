@@ -148,9 +148,9 @@ async function mobile() {
   await friend.getByRole('button', { name: /^Add / }).last().click();
   await friend.getByText(/^Added /).first().waitFor();
   await friend.screenshot({ path: path.join(SHOTS, 'group.png') });
+  // The open cart follows by itself. Nobody refreshes it.
+  await sheet.getByText('Added by Ravi').waitFor({ timeout: 10_000 });
   await friend.context().close();
-  await sheet.getByRole('button', { name: 'Refresh cart' }).click();
-  await sheet.getByText('Added by Ravi').waitFor();
   await sheet.getByRole('button', { name: 'Close cart' }).click();
   // The friend's dish changed the cart, so the old preview must not be orderable.
   await page.getByLabel('Message to Genie').fill('yes');

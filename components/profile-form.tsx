@@ -12,17 +12,21 @@ const DIET_HINT: Record<string, string> = { veg: 'No meat, fish or egg', jain: '
 
 export function ProfileForm({ profile, cities, next }: { profile: ProfileView | null; cities: readonly string[]; next?: string }) {
   const router = useRouter();
-  const [location, setLocation] = useState<Point | null>(null);
+  // Undefined keeps what is saved, and null goes back to the city centre.
+  const [location, setLocation] = useState<Point | null>();
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'saved'>('idle');
 
+  const hasSaved = profile !== null && !profile.uses_city_centre;
+  const fallback = hasSaved ? 'Nothing changes: we keep using your saved location.' : 'We will use the city centre for delivery times.';
+
   function locate() {
-    if (!('geolocation' in navigator)) return setLocationNote('This browser cannot share a location. We will use the city centre.');
+    if (!('geolocation' in navigator)) return setLocationNote(`This browser cannot share a location. ${fallback}`);
     setLocationNote('Asking your browser…');
     navigator.geolocation.getCurrentPosition(
       (p) => { setLocation({ lat: p.coords.latitude, lng: p.coords.longitude }); setLocationNote('Got it. We will check it against your city when you save.'); },
-      () => { setLocation(null); setLocationNote('Your location was not shared. We will use the city centre for delivery times.'); },
+      () => { setLocation(undefined); setLocationNote(`Your location was not shared. ${fallback}`); },
       { timeout: 10_000 },
     );
   }
@@ -60,8 +64,11 @@ export function ProfileForm({ profile, cities, next }: { profile: ProfileView | 
           <span className="mt-1.5 block text-sm font-normal text-muted">Only you can change this, here. No assistant can.</span>
         </label>
         <div className="sm:col-span-2">
-          <button type="button" className="btn-plain" onClick={locate}>Use my location for delivery times</button>
-          <p className="mt-2 text-sm text-muted" aria-live="polite">{locationNote ?? (profile && !profile.uses_city_centre ? 'Delivery times use your saved location.' : 'Without it, delivery times are measured from the city centre.')}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="button" className="btn-plain" onClick={locate}>Use my location for delivery times</button>
+            {hasSaved && <button type="button" className="min-h-10 text-muted underline underline-offset-4" onClick={() => { setLocation(null); setLocationNote('Your saved location will be removed when you save. We will use the city centre.'); }}>Use the city centre instead</button>}
+          </div>
+          <p className="mt-2 text-sm text-muted" aria-live="polite">{locationNote ?? (hasSaved ? 'Delivery times use your saved location.' : 'Without it, delivery times are measured from the city centre.')}</p>
         </div>
       </div>
       <fieldset>

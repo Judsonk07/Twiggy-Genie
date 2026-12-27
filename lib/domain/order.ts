@@ -27,33 +27,38 @@ const linesView = (state: CartState) => state.lines.map((l) => ({
   dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, line_total: l.dish.price * l.quantity, veg_type: l.dish.vegType,
 }));
 
+function previewView(state: CartState, p: { id: string; expiresAt: Date; eta: number; restaurant: { id: string; name: string } }) {
+  const budget = budgetWarning(state.total, state.profile);
+  const highValue = state.total > HIGH_VALUE_LIMIT;
+  return {
+    confirmation_id: p.id, expires_at: p.expiresAt.toISOString(), restaurant: { id: p.restaurant.id, name: p.restaurant.name }, items: linesView(state), total: state.total,
+    delivery_address: `${state.profile.addressText}, ${state.profile.city}`, eta_minutes: p.eta, over_budget: budget !== null,
+    requires_high_value_confirmation: highValue,
+    warnings: [...(budget ? [budget] : []), ...(highValue ? [`Orders above ${rupees(HIGH_VALUE_LIMIT)} need a second, separate yes from the user.`] : [])],
+  };
+}
+export type PreviewResult = ReturnType<typeof previewView>;
+
 export async function previewOrder(ctx: Ctx, userId: string, input: { max_total?: number } = {}) {
-  return asUser(ctx, userId, async ({ db, now }) => {
+  return commitThenThrow(asUser(ctx, userId, async ({ db, now }): Promise<Outcome<PreviewResult>> => {
     const state = await loadCart(db, userId, { lock: true });
     const { cart, restaurant, eta } = await assertOrderable(db, state);
-    if (input.max_total !== undefined && state.total > input.max_total) {
-      throw new DomainError('EXCEEDS_MAX_TOTAL', `The total is ${rupees(state.total)}, which is ${rupees(state.total - input.max_total)} above the limit of ${rupees(input.max_total)}.`, {
-        details: { total: state.total, max_total: input.max_total },
-        nextStep: 'Lower the quantity or choose cheaper dishes. Raise the limit only if the user asks for that.' });
-    }
+    // Older previews end here even when this one is refused: an id from before the user named a limit must not order above it.
     await db.update(orderPreviews).set({ supersededAt: now() })
       .where(and(eq(orderPreviews.userId, userId), isNull(orderPreviews.consumedAt), isNull(orderPreviews.supersededAt)));
+    if (input.max_total !== undefined && state.total > input.max_total) {
+      return { failed: new DomainError('EXCEEDS_MAX_TOTAL', `The total is ${rupees(state.total)}, which is ${rupees(state.total - input.max_total)} above the limit of ${rupees(input.max_total)}.`, {
+        details: { total: state.total, max_total: input.max_total },
+        nextStep: 'Lower the quantity or choose cheaper dishes. Raise the limit only if the user asks for that.' }) };
+    }
     const id = `cnf_${randomBytes(24).toString('base64url')}`;
     const expiresAt = new Date(now().getTime() + Math.min(ctx.previewSeconds ?? PREVIEW_SECONDS, PREVIEW_SECONDS) * 1000);
     await db.insert(orderPreviews).values({
       id, userId, cartId: cart.id, cartHash: cartHash(state), total: state.total, address: addressOf(state), etaMinutes: eta, createdAt: now(), expiresAt,
     });
-    const budget = budgetWarning(state.total, state.profile);
-    const highValue = state.total > HIGH_VALUE_LIMIT;
-    return {
-      confirmation_id: id, expires_at: expiresAt.toISOString(), restaurant: { id: restaurant.id, name: restaurant.name }, items: linesView(state), total: state.total,
-      delivery_address: `${state.profile.addressText}, ${state.profile.city}`, eta_minutes: eta, over_budget: budget !== null,
-      requires_high_value_confirmation: highValue,
-      warnings: [...(budget ? [budget] : []), ...(highValue ? [`Orders above ${rupees(HIGH_VALUE_LIMIT)} need a second, separate yes from the user.`] : [])],
-    };
-  });
+    return { ok: previewView(state, { id, expiresAt, eta, restaurant }) };
+  }));
 }
-export type PreviewResult = Awaited<ReturnType<typeof previewOrder>>;
 
 const PREVIEW_AGAIN = 'Call preview_order, show the new preview to the user, and ask for a yes.';
 

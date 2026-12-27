@@ -18,7 +18,9 @@ export function CartPanel({ cart, onChange, onCheckout, busy }: { cart: CartView
     try { await work(); } catch (e) { setError(messageOf(e)); }
     setSaving(false);
   }
-  const setQuantity = (dish_id: string, quantity: number) => run(async () => onChange(await api<CartView>('/api/cart/items', 'POST', { dish_id, quantity, mode: 'set' })));
+  // The quantity on the screen may be old when friends add dishes too, so the server counts from the current one.
+  const addOne = (dish_id: string) => run(async () => onChange(await api<CartView>('/api/cart/items', 'POST', { dish_id, quantity: 1, mode: 'add' })));
+  const removeOne = (dish_id: string) => run(async () => onChange(await api<CartView>(`/api/cart/items?dish_id=${encodeURIComponent(dish_id)}`, 'DELETE')));
   const share = () => run(async () => {
     const { url } = await api<{ url: string }>('/api/group', 'POST');
     setLink(url);
@@ -42,9 +44,9 @@ export function CartPanel({ cart, onChange, onCheckout, busy }: { cart: CartView
                 <li key={i.dish_id} className="py-3">
                   <div className="flex items-start gap-2.5"><VegMark type={i.veg_type} className="mt-1 size-4" /><span className="flex-1">{i.name}{i.added_by && <span className="block text-sm text-muted">Added by {i.added_by}</span>}</span><span className="tabular-nums">{rs(i.line_total)}</span></div>
                   <div className="mt-1.5 flex w-fit items-center rounded-lg border border-line" role="group" aria-label={`Quantity of ${i.name}`}>
-                    <button className="grid size-10 place-items-center rounded-lg hover:bg-sunk disabled:opacity-40" disabled={saving || busy} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`} onClick={() => void setQuantity(i.dish_id, i.quantity - 1)}><Minus className="size-4" /></button>
+                    <button className="grid size-10 place-items-center rounded-lg hover:bg-sunk disabled:opacity-40" disabled={saving || busy} aria-label={i.quantity === 1 ? `Remove ${i.name}` : `One less ${i.name}`} onClick={() => void removeOne(i.dish_id)}><Minus className="size-4" /></button>
                     <span className="w-7 text-center tabular-nums" aria-live="polite">{i.quantity}</span>
-                    <button className="grid size-10 place-items-center rounded-lg hover:bg-sunk disabled:opacity-40" disabled={saving || busy || i.quantity >= 50} aria-label={`One more ${i.name}`} onClick={() => void setQuantity(i.dish_id, i.quantity + 1)}><Plus className="size-4" /></button>
+                    <button className="grid size-10 place-items-center rounded-lg hover:bg-sunk disabled:opacity-40" disabled={saving || busy || i.quantity >= 50} aria-label={`One more ${i.name}`} onClick={() => void addOne(i.dish_id)}><Plus className="size-4" /></button>
                   </div>
                 </li>
               ))}
@@ -55,7 +57,6 @@ export function CartPanel({ cart, onChange, onCheckout, busy }: { cart: CartView
                 <div className="rounded-xl bg-sunk p-3"><p className="font-semibold">Friends can add with this link for 3 hours</p>
                   <input readOnly aria-label="Group order link" className="field mt-2 text-sm" value={link} onFocus={(e) => e.target.select()} />
                   <div className="mt-2 flex gap-2"><button className="btn-plain !min-h-10 !px-3" onClick={() => void run(async () => navigator.clipboard.writeText(link))}>Copy</button>
-                    <button className="btn-plain !min-h-10 !px-3" onClick={() => void run(async () => onChange(await api<CartView>('/api/cart')))}>Refresh cart</button>
                     <button className="btn-plain !min-h-10 !px-3" onClick={() => void run(async () => { await api('/api/group', 'DELETE'); setLink(null); })}>Close link</button></div></div>
               ) : <button className="min-h-10 font-semibold text-beet underline underline-offset-4" disabled={saving} onClick={() => void share()}>Order with friends</button>}
               <button className="ml-4 min-h-10 text-muted underline underline-offset-4" disabled={saving || busy} onClick={() => void run(async () => { onChange(await api<CartView>('/api/cart', 'DELETE')); setLink(null); })}>Clear cart</button>

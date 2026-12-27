@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orderPreviews, orders, profiles } from '@/lib/db/schema';
-import { addToCart, clearCart, viewCart } from '@/lib/domain/cart';
+import { addToCart, clearCart, removeOne, viewCart } from '@/lib/domain/cart';
 import type { Ctx } from '@/lib/domain/context';
 import { parseOffsets, statusAt } from '@/lib/domain/lifecycle';
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder, usualDish } from '@/lib/domain/order';
@@ -91,6 +91,23 @@ describe('cart', () => {
     expect(await codeOf(addToCart(ctx, user, { dish_id: 'D0002', diet: 'nonveg' }))).toBe('DIET_BLOCKED');
     expect((await clearCart(ctx, user)).constraints).toEqual({ diet: 'nonveg', exclude_allergens: [] });
   });
+  it('keeps stated constraints when an assistant empties the cart', async () => {
+    const user = await makeUser(ctx);
+    expect(await codeOf(addToCart(ctx, user, { dish_id: 'D0010', exclude_allergens: ['peanut'], diet: 'veg' }))).toBe('ALLERGEN_BLOCKED');
+    expect(await clearCart(ctx, user, { keepRules: true })).toMatchObject({ items: [], constraints: { diet: 'veg', exclude_allergens: ['peanut'] } });
+    expect(await codeOf(addToCart(ctx, user, { dish_id: 'D0010' }))).toBe('ALLERGEN_BLOCKED');
+  });
+  it('takes away one at a time from the current quantity, and any preview ends', async () => {
+    const user = await withCart({}, 'D0001');
+    await addToCart(ctx, user, { dish_id: 'D0001', quantity: 4 });
+    const preview = await previewOrder(ctx, user);
+    await Promise.all([removeOne(ctx, user, 'D0001'), addToCart(ctx, user, { dish_id: 'D0001', quantity: 3 }), removeOne(ctx, user, 'D0001')]);
+    expect((await viewCart(ctx, user)).items).toMatchObject([{ dish_id: 'D0001', quantity: 6 }]);
+    expect(await codeOf(placeOrder(ctx, user, preview))).toBe('CART_CHANGED');
+    await addToCart(ctx, user, { dish_id: 'D0001', quantity: 1, mode: 'set' });
+    expect(await removeOne(ctx, user, 'D0001')).toMatchObject({ items: [], restaurant: null });
+    expect((await removeOne(ctx, user, 'D0001')).items).toEqual([]);
+  });
   it('remembers a stated constraint even when the dish is refused', async () => {
     const user = await makeUser(ctx);
     expect(await codeOf(addToCart(ctx, user, { dish_id: 'D0003', exclude_allergens: ['gluten'] }))).toBe('ALLERGEN_BLOCKED');
@@ -119,6 +136,13 @@ describe('preview', () => {
     expect(JSON.stringify(err.toBody())).not.toContain('cnf_');
     expect(await ctx.db.select().from(orderPreviews).where(eq(orderPreviews.userId, user))).toEqual([]);
     expect((await previewOrder(ctx, user, { max_total: 343 })).total).toBe(343);
+  });
+  it('a refused preview also ends the one before it, so its id cannot order above the limit', async () => {
+    const user = await withCart();
+    const { confirmation_id } = await previewOrder(ctx, user);
+    expect(await codeOf(previewOrder(ctx, user, { max_total: 300 }))).toBe('EXCEEDS_MAX_TOTAL');
+    expect(await codeOf(placeOrder(ctx, user, { confirmation_id }))).toBe('CONFIRMATION_INVALID');
+    expect(await listOrders(ctx, user)).toEqual([]);
   });
   it('refuses an empty cart', async () => expect(await codeOf(previewOrder(ctx, await makeUser(ctx)))).toBe('EMPTY_CART'));
 });

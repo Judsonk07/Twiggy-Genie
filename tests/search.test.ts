@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getListing, getRestaurant } from '@/lib/domain/catalog';
 import { CITY_CENTRES, resolveLocation } from '@/lib/domain/cities';
+import { getProfile, saveProfile } from '@/lib/domain/profile';
 import type { Ctx } from '@/lib/domain/context';
 import { haversineKm, travelMinutes } from '@/lib/domain/eta';
 import { addToCart } from '@/lib/domain/cart';
@@ -32,6 +33,18 @@ describe('ETA', () => {
   it('uses a device location only within 40 km of the city centre', () => {
     expect(resolveLocation('Pune', { lat: 18.6, lng: 73.9 }).source).toBe('device');
     expect(resolveLocation('Pune', { lat: 19.06, lng: 72.88 })).toEqual({ ...CITY_CENTRES.Pune, source: 'city_centre' });
+  });
+  it('keeps a saved device location until the address or the city changes', async () => {
+    const base = { name: 'Test', city: 'Pune', address: '1 MG Road', diet: 'nonveg', allergens: [], default_budget: 500 };
+    const user = await makeUser(ctx, { ...base, location: { lat: 18.6, lng: 73.9 } });
+    expect(await saveProfile(ctx, user, { ...base, address: ' 1  MG Road ', diet: 'veg' })).toMatchObject({ location_source: 'device', profile: { diet: 'veg', uses_city_centre: false } });
+    expect(await getProfile(ctx.db, user)).toMatchObject({ lat: 18.6, lng: 73.9 });
+    expect(await saveProfile(ctx, user, { ...base, address: '2 FC Road' })).toMatchObject({ location_source: 'city_centre', profile: { uses_city_centre: true } });
+    expect((await saveProfile(ctx, user, { ...base, address: '2 FC Road' })).location_source).toBe('city_centre');
+    await saveProfile(ctx, user, { ...base, location: { lat: 18.6, lng: 73.9 } });
+    expect((await saveProfile(ctx, user, { ...base, city: 'Mumbai' })).location_source).toBe('city_centre');
+    await saveProfile(ctx, user, { ...base, location: { lat: 18.6, lng: 73.9 } });
+    expect(await saveProfile(ctx, user, { ...base, location: null })).toMatchObject({ location_source: 'city_centre', profile: { uses_city_centre: true } });
   });
 });
 

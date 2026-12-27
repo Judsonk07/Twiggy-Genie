@@ -29,6 +29,7 @@ const transport = new DefaultChatTransport<ChatMessage>({
   }),
 });
 
+const CART_POLL_MS = 5_000;
 const GREETING: Record<Meal, string> = { breakfast: 'Good morning', lunch: 'Lunch time', snack: 'Time for a snack', dinner: 'Dinner time', 'late night': 'Up late' };
 
 /** The server answers errors before streaming in our JSON shape; the SDK hands over the raw body. */
@@ -50,7 +51,15 @@ export function Chat({ name, conversationId, initialMessages, initialCart, sugge
   const sheet = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  const refreshCart = useCallback(() => { api<CartView>('/api/cart').then(setCart, () => undefined); }, []);
+  // Only the newest answer counts, so a slow read never puts an older cart back on the screen.
+  const cartVersion = useRef(0);
+  const cartReads = useRef(0);
+  const changeCart = useCallback((next: CartView) => { cartVersion.current += 1; setCart(next); }, []);
+  const refreshCart = useCallback(() => {
+    const version = cartVersion.current += 1;
+    cartReads.current += 1;
+    api<CartView>('/api/cart').then((next) => { if (version === cartVersion.current) setCart(next); }, () => undefined).finally(() => { cartReads.current -= 1; });
+  }, []);
   const { messages, sendMessage, setMessages, status, stop, error, clearError } = useChat<ChatMessage>({
     transport, messages: initialMessages,
     onFinish: ({ message, isAbort, isError }) => {
@@ -77,6 +86,14 @@ export function Chat({ name, conversationId, initialMessages, initialCart, sugge
   // The panel follows every finished cart tool call while the answer is still streaming.
   const cartCalls = useMemo(() => messages.reduce((n, m) => n + m.parts.filter((p) => isTool(p) && (p.toolName === 'add_to_cart' || p.toolName === 'place_order') && p.state === 'output-available').length, 0), [messages]);
   useEffect(() => { if (cartCalls > 0) refreshCart(); }, [cartCalls, refreshCart]);
+  // Friends and other assistants change the same cart, so an open page keeps asking for it. On a slow connection it waits for the last answer first.
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible' && cartReads.current === 0) refreshCart(); };
+    const timer = setInterval(look, CART_POLL_MS);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
+  }, [refreshCart]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [messages, status]);
 
   const parts = messages.flatMap((m) => m.parts).filter(isTool);
@@ -98,7 +115,7 @@ export function Chat({ name, conversationId, initialMessages, initialCart, sugge
     window.history.replaceState(null, '', '/chat');
   }
   const checkout = () => { sheet.current?.close(); send('Please show me the order preview for my cart'); };
-  const panel = <CartPanel cart={cart} onChange={setCart} onCheckout={checkout} busy={busy} />;
+  const panel = <CartPanel cart={cart} onChange={changeCart} onCheckout={checkout} busy={busy} />;
 
   return (
     <div className="flex min-h-0 flex-1">
