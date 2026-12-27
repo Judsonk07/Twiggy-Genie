@@ -2,11 +2,10 @@
 
 import { Fragment, useSyncExternalStore } from 'react';
 import type { PreviewResult } from '@/lib/domain/order';
-import type { ChatMessage } from '@/lib/agent/store';
 import { Alert, Check, Chevron, VegMark } from '@/components/ui/icons';
 import { rs } from '@/components/ui/labels';
 import { WarnNote } from '@/components/ui/notes';
-import { describe, errorOf, isTool, resultForDisplay } from './tools';
+import { describe, errorOf, resultForDisplay, type DynamicPart } from './tools';
 
 const bold = (text: string) => text.split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <strong key={i}>{s}</strong> : <Fragment key={i}>{s}</Fragment>));
 
@@ -29,9 +28,7 @@ export function RichText({ text }: { text: string }) {
   );
 }
 
-type ToolPart = Extract<ChatMessage['parts'][number], { type: 'dynamic-tool' }>;
-
-export function ToolLine({ part }: { part: ToolPart }) {
+export function ToolLine({ part }: { part: DynamicPart }) {
   const running = part.state === 'input-streaming' || part.state === 'input-available';
   const failed = errorOf(part);
   return (
@@ -49,7 +46,6 @@ export function ToolLine({ part }: { part: ToolPart }) {
     </details>
   );
 }
-export { isTool };
 
 const everySecond = (notify: () => void) => { const t = setInterval(notify, 1000); return () => clearInterval(t); };
 const useSeconds = () => useSyncExternalStore(everySecond, () => Math.floor(Date.now() / 1000), () => null);

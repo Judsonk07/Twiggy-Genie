@@ -32,7 +32,7 @@ The 40 intents were not run again after the retry change, so 38 of 40 is the sco
 
 ## Failures found without a language model
 
-After the phases above, the code was reviewed against the specification. All tests passed before this review, so each problem below was also a missing test.
+After the first version was built, the code was reviewed against the specification. All tests passed before this review, so each problem below was also a missing test.
 
 | Failure | Cause | Change |
 |---|---|---|

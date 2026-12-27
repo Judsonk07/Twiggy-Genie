@@ -8,13 +8,13 @@ import { DomainError, invalidInput, notFound } from './errors';
 import { canCancel, isFinal, statusAt, type OrderStatus } from './lifecycle';
 import { cleanName, rupees } from './text';
 
-export const HIGH_VALUE_LIMIT = 2000;
-export const PREVIEW_SECONDS = 600;
+const HIGH_VALUE_LIMIT = 2000;
+const PREVIEW_SECONDS = 600;
 
 const addressOf = ({ profile: p }: CartState): AddressSnapshot => ({ text: p.addressText, city: p.city, lat: p.lat, lng: p.lng });
 
 /** Covers everything the user approved. If any of it changes, the confirmation id no longer matches (R3). */
-export function cartHash(state: CartState): string {
+function cartHash(state: CartState): string {
   const canonical = JSON.stringify([
     state.cart?.id ?? null, state.restaurant?.id ?? null,
     state.lines.map((l) => [l.dish.id, l.quantity, l.dish.price] as const).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
@@ -193,12 +193,12 @@ export type OrderSummary = Awaited<ReturnType<typeof listOrders>>[number];
 /** "Your usual": the dish ordered most often in delivered orders, the most recent one on a tie. Null until something was delivered. */
 export async function usualDish(ctx: Ctx, userId: string) {
   await listOrders(ctx, userId, 1); // brings statuses up to date
-  const rows = await ctx.db.select({ dishId: orderItems.dishId, name: dishes.name, restaurantId: orders.restaurantId, restaurant: restaurants.name, quantity: orderItems.quantity })
+  const rows = await ctx.db.select({ dishId: orderItems.dishId, name: dishes.name, restaurant: restaurants.name })
     .from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id)).innerJoin(dishes, eq(orderItems.dishId, dishes.id)).innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
     .where(and(eq(orders.userId, userId), eq(orders.status, 'DELIVERED'))).orderBy(desc(orders.placedAt)).limit(200);
   const groups = [...Map.groupBy(rows, (r) => r.dishId).values()].sort((a, b) => b.length - a.length); // stable, so recent wins ties
   const top = groups[0]?.[0];
-  return top ? { dish_id: top.dishId, name: cleanName(top.name), restaurant_id: top.restaurantId, restaurant: cleanName(top.restaurant), quantity: top.quantity, times_ordered: groups[0]!.length } : null;
+  return top ? { dish_id: top.dishId, name: cleanName(top.name), restaurant: cleanName(top.restaurant), times_ordered: groups[0]!.length } : null;
 }
 
 /** Whether a confirmation id could still be used right now. Genie's turn gate asks before it offers place_order. */

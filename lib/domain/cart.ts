@@ -15,7 +15,7 @@ import { rupees } from './text';
 export const MAX_QUANTITY = 50;
 
 export type CartRow = typeof carts.$inferSelect;
-export type CartLine = { dish: Dish; quantity: number; addedBy: string | null };
+type CartLine = { dish: Dish; quantity: number; addedBy: string | null };
 /** The active cart with everything needed to judge it. The view, the preview and the order are all computed from this. */
 export type CartState = {
   profile: Profile; cart: CartRow | null; restaurant: Restaurant | null; lines: CartLine[]; constraints: Constraints;
@@ -79,7 +79,7 @@ export const cartForAssistant = ({ items, ...cart }: CartView) => ({ ...cart, it
 export const viewCart = async (ctx: Ctx, userId: string): Promise<CartView> => cartView(await loadCart(ctx.db, userId));
 
 /** The error for a dish that breaks R1 or R2, with safe alternatives, the same restaurant first. */
-export async function blockedError(db: Db, profile: Profile, listing: Listing, constraints: Constraints, reasons: readonly BlockReason[]): Promise<DomainError> {
+async function blockedError(db: Db, profile: Profile, listing: Listing, constraints: Constraints, reasons: readonly BlockReason[]): Promise<DomainError> {
   const like = likenessOf(listing);
   // Widen the pool only as far as needed: this restaurant, then this cuisine, then the whole city.
   let alternatives: Alternative[] = [];
@@ -218,7 +218,7 @@ export async function clearCart(ctx: Ctx, userId: string, options: { keepRules?:
   });
 }
 
-export async function createCart(db: Db, userId: string, now: Date): Promise<CartRow> {
+async function createCart(db: Db, userId: string, now: Date): Promise<CartRow> {
   const [cart] = await db.insert(carts).values({ userId, updatedAt: now }).returning();
   if (!cart) throw new Error('The cart was not created.');
   return cart;

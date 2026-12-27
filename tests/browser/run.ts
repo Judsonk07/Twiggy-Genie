@@ -30,7 +30,7 @@ const noSideScroll = async (page: Page, where: string) => {
   assert.ok(scroll! <= width!, `${where} scrolls sideways at ${width}px (${scroll}px)`);
 };
 
-async function newUser(viewport: { width: number; height: number }, city = 'Bengaluru') {
+async function newUser(viewport: { width: number; height: number }) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   context.setDefaultTimeout(12_000);
   const page = await context.newPage();
@@ -38,13 +38,12 @@ async function newUser(viewport: { width: number; height: number }, city = 'Beng
   watch(page);
   await page.goto(BASE);
   await noSideScroll(page, 'landing');
-  if (viewport.width > 1000) await page.screenshot({ path: path.join(SHOTS, 'landing.png') });
   await page.getByRole('link', { name: 'Start ordering' }).click();
   await page.getByLabel('Email').fill(`b${Date.now()}-${viewport.width}@example.com`);
   await page.getByLabel('Password').fill('correct horse');
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Asha');
-  await page.getByLabel('City').selectOption(city);
+  await page.getByLabel('City').selectOption('Bengaluru');
   await page.getByLabel('Delivery address').fill('12 Church Street');
   await page.getByRole('radio', { name: /^Vegetarian/ }).check();
   await page.getByRole('checkbox', { name: 'Peanuts' }).check();
@@ -56,7 +55,6 @@ async function newUser(viewport: { width: number; height: number }, city = 'Beng
 
 async function desktop() {
   const { context, page } = await newUser({ width: 1280, height: 800 });
-  await page.screenshot({ path: path.join(SHOTS, 'chat-empty.png') });
   const box = page.getByLabel('Message to Genie');
   // Keyboard only: type and press Enter.
   await box.fill('something spicy under 300 in 30 minutes');
@@ -131,12 +129,10 @@ async function mobile() {
   await page.getByRole('button', { name: 'Send' }).click();
   await page.getByText('Shall I place it?').waitFor();
   await noSideScroll(page, 'chat with preview');
-  await page.screenshot({ path: path.join(SHOTS, 'mobile-chat.png') });
   await page.getByRole('button', { name: /Open cart, 1 items/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Cart' });
   await sheet.getByRole('button', { name: /^One more/ }).click();
   await sheet.getByText('2', { exact: true }).waitFor();
-  await page.screenshot({ path: path.join(SHOTS, 'mobile-cart.png') });
 
   await sheet.getByRole('button', { name: 'Order with friends' }).click();
   const link = await sheet.getByLabel('Group order link').inputValue();
@@ -147,7 +143,6 @@ async function mobile() {
   await friend.getByLabel('Your name').fill('Ravi');
   await friend.getByRole('button', { name: /^Add / }).last().click();
   await friend.getByText(/^Added /).first().waitFor();
-  await friend.screenshot({ path: path.join(SHOTS, 'group.png') });
   // The open cart follows by itself. Nobody refreshes it.
   await sheet.getByText('Added by Ravi').waitFor({ timeout: 10_000 });
   await friend.context().close();

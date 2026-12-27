@@ -25,7 +25,7 @@
   html { color-scheme: light; -webkit-text-size-adjust: 100%; }
   body { @apply bg-page text-ink font-sans antialiased; min-height: 100dvh; }
   h1, h2, h3 { @apply font-display font-semibold tracking-tight; text-wrap: balance; }
-  button, [role="button"], summary, label { cursor: pointer; }
+  button, summary, label { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 3px solid var(--color-beet); outline-offset: 2px; border-radius: 6px; }
 }

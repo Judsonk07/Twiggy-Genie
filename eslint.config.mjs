@@ -14,11 +14,11 @@ export default defineConfig([
     },
   },
   {
-    // R5: the domain layer stays free of transport and model code.
+    // The domain layer stays free of transport and model code.
     files: ['lib/domain/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: ['next', 'next/*', 'ai', '@ai-sdk/*', '@modelcontextprotocol/*', '@/lib/mcp/*', '@/lib/agent/*'] }],
     },
   },
-  globalIgnores(['.next/**', '.next-test/**', 'next-env.d.ts', 'data/**']),
+  globalIgnores(['.next/**', 'next-env.d.ts', 'data/**']),
 ]);

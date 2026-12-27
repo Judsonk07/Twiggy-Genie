@@ -37,7 +37,7 @@ export async function revokeMcpToken(ctx: Ctx, userId: string, id: string): Prom
 export const internalToken = (userId: string): Promise<string> =>
   new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuer(ISSUER).setAudience(AUDIENCE).setIssuedAt().setExpirationTime('10m').sign(authSecret());
 
-export async function userForBearer(ctx: Ctx, token: string): Promise<string | null> {
+async function userForBearer(ctx: Ctx, token: string): Promise<string | null> {
   if (token.startsWith('twg_')) {
     const now = ctx.now();
     const [row] = await ctx.db.select({ id: mcpTokens.id, userId: mcpTokens.userId }).from(mcpTokens)

@@ -5,8 +5,8 @@ import type { MenuResult, SearchResult } from '@/lib/domain/search';
 import { ALLERGEN_LABEL, rs, STATUS_LABEL } from '@/components/ui/labels';
 import type { ChatMessage } from '@/lib/agent/store';
 
-type DynamicPart = Extract<ChatMessage['parts'][number], { type: 'dynamic-tool' }>;
-type Outputs = { search_restaurants: SearchResult; get_menu: MenuResult; add_to_cart: CartView; view_cart: CartView; preview_order: PreviewResult; place_order: PlacedOrder; track_order: PlacedOrder; cancel_order: { order_id: string } };
+export type DynamicPart = Extract<ChatMessage['parts'][number], { type: 'dynamic-tool' }>;
+type Outputs = { search_restaurants: SearchResult; get_menu: MenuResult; add_to_cart: CartView; preview_order: PreviewResult; place_order: PlacedOrder; track_order: PlacedOrder };
 
 export const isTool = (part: ChatMessage['parts'][number]): part is DynamicPart => part.type === 'dynamic-tool';
 

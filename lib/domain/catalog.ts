@@ -31,7 +31,7 @@ export async function findListings(db: Db, where: SQL | undefined): Promise<List
   return rows.map((r) => ({ dish: toDish(r.dish), restaurant: toRestaurant(r.restaurant) }));
 }
 
-export const normaliseId = (id: string) => id.trim().toUpperCase();
+const normaliseId = (id: string) => id.trim().toUpperCase();
 
 export async function getListing(db: Db, dishId: string): Promise<Listing> {
   const [listing] = await findListings(db, eq(dishes.id, normaliseId(dishId)));
