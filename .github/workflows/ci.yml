@@ -1,0 +1,21 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - name: Scripted MCP tasks against a production build
+        env: { ALLOW_LOCAL_DB: '1', AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only, APP_URL: 'http://localhost:3000' }
+        run: |
+          npm start &
+          for i in $(seq 1 60); do curl -sf localhost:3000/api/health && break; sleep 1; done
+          npm run eval:mcp
