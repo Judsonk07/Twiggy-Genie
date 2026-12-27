@@ -195,3 +195,11 @@ export async function usualDish(ctx: Ctx, userId: string) {
   const top = groups[0]?.[0];
   return top ? { dish_id: top.dishId, name: cleanName(top.name), restaurant_id: top.restaurantId, restaurant: cleanName(top.restaurant), quantity: top.quantity, times_ordered: groups[0]!.length } : null;
 }
+
+/** Whether a confirmation id could still be used right now. Genie's turn gate asks before it offers place_order. */
+export async function previewIsCurrent(ctx: Ctx, userId: string, confirmationId: string): Promise<boolean> {
+  const [preview] = await ctx.db.select().from(orderPreviews).where(and(eq(orderPreviews.id, confirmationId), eq(orderPreviews.userId, userId)));
+  if (!preview || preview.consumedAt || preview.supersededAt || preview.expiresAt <= ctx.now()) return false;
+  const state = await loadCart(ctx.db, userId);
+  return state.cart?.id === preview.cartId && cartHash(state) === preview.cartHash;
+}
