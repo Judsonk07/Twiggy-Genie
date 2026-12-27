@@ -99,7 +99,8 @@ Inspector 2 needs Node 22.23.4 or newer. On an older Node 22, `npx` installs ver
 | Client | Tested against a local production build |
 |---|---|
 | Claude Code 2.1.358 | `claude mcp add` and `claude mcp list` report Connected. No order was placed by a model through it. |
-| `mcp-remote` 0.20.0 | Listed the tools and ran a search through the bridge. Claude Desktop itself was not tested. |
+| `mcp-remote` 0.20.0 | Listed the tools and ran a search through the bridge |
+| Claude Desktop on Windows, through `mcp-remote` | On the live address, not a local build: previewed and placed one order from a chat |
 | MCP Inspector 1.0.10, command line | Listed the tools |
 | Official TypeScript SDK, versions 1 and 2, and the AI SDK client | Automated tests, full order flow |
 | Cursor | **Not tested** |
