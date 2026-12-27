@@ -12,5 +12,5 @@ The runner itself was tried with a scripted stand-in model on intents 1, 4 and 5
 
 | Date | Database | Result |
 |---|---|---|
-| 2026-12-27 | PGlite | 20 of 20 |
-| 2026-12-27 | Postgres | 20 of 20 |
+| 2026-12-27 | PGlite | 21 of 21 |
+| 2026-12-27 | Postgres | 21 of 21 |
