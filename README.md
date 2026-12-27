@@ -9,7 +9,7 @@ The rules that matter are in code, not in a prompt. A dish with your allergen ca
 
 Prices are what you see. There are no delivery fees, taxes or other extra fees. Restaurants, orders and deliveries are simulated.
 
-**Live address:** not deployed yet. See [Deploy](#deploy).
+**Live address:** https://twiggy-genie-zeta-nine.vercel.app (MCP server: `https://twiggy-genie-zeta-nine.vercel.app/mcp`)
 
 | Preview before ordering | Live tracking |
 |---|---|
@@ -197,8 +197,9 @@ For Vercel with Neon or Supabase:
    ```
    In PowerShell: `$env:DATABASE_URL="<direct address>"; npm run db:setup`
 3. Import the repository in Vercel. Set `DATABASE_URL` (pooled), `AUTH_SECRET` (`openssl rand -base64 32`), `APP_URL` (`https://<your-project>.vercel.app`, no slash at the end), `LLM_PROVIDER`, `LLM_MODEL` and the provider key for Production.
-4. Deploy. In Settings → Deployment Protection, make sure the production address is public. Otherwise assistants, and Genie itself, get a login page instead of `/mcp`.
-5. Check it: `npm run smoke -- https://<your-project>.vercel.app`
+4. In Settings → Functions, choose the region closest to the database. With the app in Washington and the database in Sydney, one order over MCP took 39 seconds. With both in Sydney it took 3.6.
+5. Deploy. In Settings → Deployment Protection, make sure the production address is public. Otherwise assistants, and Genie itself, get a login page instead of `/mcp`.
+6. Check it: `npm run smoke -- https://<your-project>.vercel.app`
 
 The chat, MCP and tracking routes ask for at most 60 seconds, which is inside the limits of Vercel's free plan.
 
